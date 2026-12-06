@@ -1,6 +1,9 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    // Tahap 2: membaca app/google-services.json dan membuat resource
+    // konfigurasi Firebase (project ID, app ID, API key) saat build.
+    alias(libs.plugins.google.services)
 }
 
 android {
@@ -50,6 +53,12 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
+
+    // Tambahan Tahap 2: Firebase (versi diatur BoM, jadi tanpa nomor versi)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.firestore)
+    implementation(libs.kotlinx.coroutines.play.services)
 
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

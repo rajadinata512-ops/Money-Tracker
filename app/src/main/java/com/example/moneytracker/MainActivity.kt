@@ -6,7 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import com.example.moneytracker.ui.foundation.ThemeCheckScreen
+import com.example.moneytracker.ui.foundation.FirebaseCheckScreen
 import com.example.moneytracker.ui.theme.MoneyTrackerTheme
 
 /**
@@ -36,9 +36,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MoneyTrackerTheme {
-                // SEMENTARA (Tahap 1): layar pemeriksaan tema.
-                // Diganti dengan root aplikasi + gerbang autentikasi di Tahap 3.
-                ThemeCheckScreen()
+                // SEMENTARA (Tahap 2): layar pemeriksaan koneksi Firebase.
+                // (Layar cek tema Tahap 1, ThemeCheckScreen, tetap ada di kode
+                // dan bisa dilihat lewat Preview.) Keduanya diganti dengan root
+                // aplikasi + gerbang autentikasi di Tahap 3.
+                FirebaseCheckScreen()
             }
         }
     }

@@ -2,7 +2,22 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!--
+        Tahap 2: izin jaringan untuk Firebase Authentication & Cloud Firestore.
+        Library Firebase sebenarnya sudah menyertakan izin ini lewat manifest
+        merger, tetapi ditulis eksplisit agar jelas terbaca reviewer.
+        Keduanya izin "normal": tidak memunculkan dialog izin ke pengguna.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!--
+        android:name=".MoneyTrackerApplication" (Tahap 2): kelas Application
+        kustom yang menyiapkan AppContainer (Firebase + repository) satu kali
+        saat aplikasi dibuka.
+    -->
     <application
+        android:name=".MoneyTrackerApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"

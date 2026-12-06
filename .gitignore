@@ -15,3 +15,19 @@
 local.properties
 # Folder sesi/cache compiler Kotlin 2.x (dibuat otomatis, bukan source code)
 .kotlin/
+
+# --- Tahap 2: Firebase ---
+# Konfigurasi Firebase milik project pribadi. Tidak berisi password, tetapi
+# berisi API key & project ID. Tidak di-commit agar repo publik tidak memicu
+# peringatan "secret scanning" GitHub. Setiap pengembang mengunduh sendiri
+# dari Firebase Console. Hapus baris ini jika repo privat dan ingin di-commit.
+app/google-services.json
+# Token debug App Check (dipakai mulai Tahap 7). Token ini RAHASIA:
+# siapa pun yang memilikinya bisa melewati App Check.
+firebase-appcheck.json
+app/firebase-appcheck.json
+# Log & cache Firebase CLI / Emulator Suite (jika dipakai)
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+.firebase/

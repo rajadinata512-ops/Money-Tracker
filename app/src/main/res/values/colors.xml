@@ -1,10 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    Palet Money Tracker untuk kebutuhan XML (tema jendela/splash).
+    Nilai sama persis dengan AppColors di ui/theme/Color.kt
+    (asal: lib/utils/app_colors.dart pada source Flutter).
+    Warna purple/teal bawaan template dihapus karena tidak dipakai.
+-->
 <resources>
-    <color name="purple_200">#FFBB86FC</color>
-    <color name="purple_500">#FF6200EE</color>
-    <color name="purple_700">#FF3700B3</color>
-    <color name="teal_200">#FF03DAC5</color>
-    <color name="teal_700">#FF018786</color>
+    <color name="dark_navy">#FF27374D</color>
+    <color name="slate_blue">#FF526D82</color>
+    <color name="greyish_blue">#FF9DB2BF</color>
+    <color name="off_white">#FFDDE6ED</color>
+    <color name="card_white">#FFFFFFFF</color>
+    <color name="income">#FF2E9B6B</color>
+    <color name="expense">#FFD7484D</color>
+    <color name="chart_income_soft_green">#FF7D9D9C</color>
+    <color name="chart_expense_soft_coral">#FFE08E86</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
 </resources>

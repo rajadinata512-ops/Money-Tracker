@@ -13,3 +13,5 @@
 .externalNativeBuild
 .cxx
 local.properties
+# Folder sesi/cache compiler Kotlin 2.x (dibuat otomatis, bukan source code)
+.kotlin/

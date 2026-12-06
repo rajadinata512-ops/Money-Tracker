@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.MoneyTracker" parent="android:Theme.Material.Light.NoActionBar" />
+    <!--
+        Tema jendela (sebelum Compose tampil).
+        - windowBackground OffWhite: mencegah kilatan layar putih/hitam saat
+          aplikasi dibuka, dan menjadi warna latar splash Android 12+.
+        - windowLightStatusBar: ikon status bar gelap di atas latar terang.
+    -->
+    <style name="Theme.MoneyTracker" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/off_white</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
 </resources>

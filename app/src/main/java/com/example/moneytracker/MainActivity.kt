@@ -1,47 +1,54 @@
 package com.example.moneytracker
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
+import com.example.moneytracker.ui.foundation.ThemeCheckScreen
 import com.example.moneytracker.ui.theme.MoneyTrackerTheme
 
+/**
+ * Satu-satunya Activity aplikasi. Tugasnya HANYA menyiapkan jendela dan
+ * memasang tema; logika aplikasi ada di ViewModel/Repository (tahap
+ * berikutnya), bukan di sini.
+ */
 class MainActivity : ComponentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+
+        // Aplikasi ini light-theme only. Gaya "light" memaksa ikon status bar
+        // dan navigation bar berwarna gelap. Tanpa ini (template lama memakai
+        // gaya otomatis), saat HP dalam mode gelap ikon status bar menjadi
+        // putih di atas latar OffWhite sehingga jam/baterai tidak terlihat.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(
+                scrim = Color.TRANSPARENT,
+                darkScrim = Color.TRANSPARENT,
+            ),
+            navigationBarStyle = SystemBarStyle.light(
+                scrim = LIGHT_NAV_SCRIM,
+                darkScrim = DARK_NAV_SCRIM,
+            ),
+        )
+
         setContent {
             MoneyTrackerTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    Greeting(
-                        name = "Android",
-                        modifier = Modifier.padding(innerPadding)
-                    )
-                }
+                // SEMENTARA (Tahap 1): layar pemeriksaan tema.
+                // Diganti dengan root aplikasi + gerbang autentikasi di Tahap 3.
+                ThemeCheckScreen()
             }
         }
     }
-}
 
-@Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
-    Text(
-        text = "Hello $name!",
-        modifier = modifier
-    )
-}
-
-@Preview(showBackground = true)
-@Composable
-fun GreetingPreview() {
-    MoneyTrackerTheme {
-        Greeting("Android")
+    private companion object {
+        // Nilai scrim navigation bar sama dengan default androidx.activity:
+        // putih 90% (0xE6 = 230/255) untuk HP yang bisa menampilkan ikon gelap,
+        // dan abu gelap 50% (0x80 = 128/255) untuk Android 8.0 (API 26) yang
+        // belum bisa menampilkan ikon navigasi gelap.
+        val LIGHT_NAV_SCRIM = Color.argb(0xE6, 0xFF, 0xFF, 0xFF)
+        val DARK_NAV_SCRIM = Color.argb(0x80, 0x1B, 0x1B, 0x1B)
     }
 }

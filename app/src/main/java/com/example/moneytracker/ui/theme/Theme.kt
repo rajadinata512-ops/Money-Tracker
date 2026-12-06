@@ -1,58 +1,61 @@
 package com.example.moneytracker.ui.theme
 
-import android.app.Activity
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
-)
-
-private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
-
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
+/**
+ * Skema warna Material 3 yang dibentuk dari [AppColors].
+ *
+ * Perbedaan dari template Android Studio (sengaja):
+ * 1. Tidak ada dynamic color (Material You). Template lama memakai
+ *    `dynamicColor = true`, yang di Android 12+ MENGGANTI warna aplikasi
+ *    dengan warna wallpaper HP — identitas Slate Blue/Dark Navy hilang.
+ * 2. Tidak ada tema gelap. Flutter lama memakai `Brightness.light` saja;
+ *    template lama ikut mode gelap sistem sehingga latar jadi hitam.
+ *
+ * Peran warna yang dipakai komponen Material 3:
+ * - primary        -> tombol utama, FAB, indikator loading, fokus TextField
+ * - secondary      -> elemen sekunder (sama dengan `secondary` di Flutter)
+ * - background/surface -> latar layar (OffWhite, sama dengan Flutter)
+ * - surfaceContainer*  -> latar kartu, menu, dialog, date picker
+ * - outline        -> border TextField/kartu
+ * - error          -> pesan kesalahan validasi
+ */
+private val MoneyTrackerLightColors = lightColorScheme(
+    primary = AppColors.SlateBlue,
+    onPrimary = AppColors.White,
+    primaryContainer = AppColors.OffWhite,
+    onPrimaryContainer = AppColors.DarkNavy,
+    secondary = AppColors.GreyishBlue,
+    onSecondary = AppColors.DarkNavy,
+    secondaryContainer = AppColors.OffWhite,
+    onSecondaryContainer = AppColors.DarkNavy,
+    tertiary = AppColors.Income,
+    onTertiary = AppColors.White,
+    background = AppColors.OffWhite,
+    onBackground = AppColors.DarkNavy,
+    surface = AppColors.OffWhite,
+    onSurface = AppColors.DarkNavy,
+    surfaceVariant = AppColors.CardWhite,
+    onSurfaceVariant = AppColors.DarkNavy,
+    surfaceContainerLowest = AppColors.CardWhite,
+    surfaceContainerLow = AppColors.CardWhite,
+    surfaceContainer = AppColors.CardWhite,
+    surfaceContainerHigh = AppColors.CardWhite,
+    surfaceContainerHighest = AppColors.CardWhite,
+    outline = AppColors.GreyishBlue,
+    outlineVariant = AppColors.GreyishBlue,
+    error = AppColors.Expense,
+    onError = AppColors.White,
 )
 
 @Composable
-fun MoneyTrackerTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
-    content: @Composable () -> Unit
-) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
-
+fun MoneyTrackerTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
+        colorScheme = MoneyTrackerLightColors,
+        typography = AppTypography,
+        shapes = AppShapes,
+        content = content,
     )
 }

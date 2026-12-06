@@ -1,0 +1,98 @@
+{
+  "project_info": {
+    "project_number": "780244836412",
+    "project_id": "money-tracker-bcc30",
+    "storage_bucket": "money-tracker-bcc30.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:780244836412:android:60467b2470217f47d1a339",
+        "android_client_info": {
+          "package_name": "com.example.money_tracker"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "780244836412-4137flu1psir4e40pao37vrn34ipfuld.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.money_tracker",
+            "certificate_hash": "fdf40ddad38fc17e72ed7f0e094f8a6039d9c825"
+          }
+        },
+        {
+          "client_id": "780244836412-8pu5dlrsoigm9dfv1jttul5konf18v1o.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBjt4pngA1JHQKG6SpfjpBaCjxSxndAIDw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "780244836412-8pu5dlrsoigm9dfv1jttul5konf18v1o.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "780244836412-vqq5j42kd7l4u0emtv0sr691kpdctqud.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.moneyTracker"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:780244836412:android:7f8f5e1ddd6c112cd1a339",
+        "android_client_info": {
+          "package_name": "com.example.moneytracker"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "780244836412-dgmb1uvr41lamq3pqm93lgqfllj1hkl2.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.moneytracker",
+            "certificate_hash": "fdf40ddad38fc17e72ed7f0e094f8a6039d9c825"
+          }
+        },
+        {
+          "client_id": "780244836412-8pu5dlrsoigm9dfv1jttul5konf18v1o.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBjt4pngA1JHQKG6SpfjpBaCjxSxndAIDw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "780244836412-8pu5dlrsoigm9dfv1jttul5konf18v1o.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "780244836412-vqq5j42kd7l4u0emtv0sr691kpdctqud.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.moneyTracker"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

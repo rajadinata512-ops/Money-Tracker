@@ -1,10 +1,10 @@
 package com.example.moneytracker
 
+import android.content.Context
+import com.example.moneytracker.data.local.SessionPreferences
+import com.example.moneytracker.data.remote.GoogleCredentialDataSource
 import com.example.moneytracker.data.repository.AuthRepository
-import com.example.moneytracker.data.repository.FirebaseDiagnosticsRepository
-import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
 
 /**
  * "Wadah" dependency manual (tanpa Hilt/Koin) — satu instance per aplikasi.
@@ -18,19 +18,25 @@ import com.google.firebase.firestore.FirebaseFirestore
  * Semua dibuat `by lazy` supaya tidak ada pekerjaan berat saat aplikasi
  * baru dibuka.
  *
+ * Tahap 3: menerima `Context` aplikasi (untuk SharedPreferences dan
+ * Credential Manager) dan menghapus repository diagnostik Tahap 2.
  * Tahap berikutnya menambahkan repository baru di sini
  * (Tahap 4: TransactionRepository, Tahap 7: ReceiptScannerRepository).
+ *
+ * @param appContext WAJIB context Application (bukan Activity) karena
+ *   objek di sini hidup selama aplikasi berjalan.
  */
-class AppContainer {
+class AppContainer(private val appContext: Context) {
 
-    private val firebaseApp: FirebaseApp by lazy { FirebaseApp.getInstance() }
     private val firebaseAuth: FirebaseAuth by lazy { FirebaseAuth.getInstance() }
-    private val firestore: FirebaseFirestore by lazy { FirebaseFirestore.getInstance() }
 
-    val authRepository: AuthRepository by lazy { AuthRepository(firebaseAuth) }
+    private val googleCredentialDataSource: GoogleCredentialDataSource by lazy {
+        GoogleCredentialDataSource(appContext)
+    }
 
-    /** Hanya untuk layar pemeriksaan Tahap 2; dihapus di Tahap 3. */
-    val firebaseDiagnosticsRepository: FirebaseDiagnosticsRepository by lazy {
-        FirebaseDiagnosticsRepository(firebaseApp, firestore)
+    val sessionPreferences: SessionPreferences by lazy { SessionPreferences(appContext) }
+
+    val authRepository: AuthRepository by lazy {
+        AuthRepository(firebaseAuth, googleCredentialDataSource)
     }
 }

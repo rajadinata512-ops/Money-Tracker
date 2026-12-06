@@ -1,0 +1,65 @@
+rules_version = '2';
+
+// =====================================================================
+// Firestore Security Rules — Money Tracker (Android native, Tahap 2)
+//
+// File ini TIDAK ter-deploy otomatis. Rules baru berlaku hanya jika
+// pemilik project menyalinnya sendiri ke Firebase Console
+// (Firestore Database -> Rules -> Publish) setelah menyetujuinya.
+//
+// Dasar: firestore.rules aplikasi Flutter lama, dengan perbaikan bug B01:
+// - Validasi create & update SAMA (dulu update tidak mengecek date/category).
+// - Hanya 5 field yang diizinkan (dulu field sembarang bisa ditambahkan).
+// - Panjang title & category dibatasi (dulu tidak dibatasi).
+//
+// Kompatibilitas data lama:
+// - Path tetap users/{uid}/transactions/{transactionId}.
+// - Membaca & menghapus dokumen lama tanpa field category tetap diizinkan.
+// - Aplikasi Flutter lama yang menulis kelima field tetap lolos validasi.
+// =====================================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pengguna harus login (tamu/anonymous juga dihitung login) DAN
+    // hanya boleh mengakses folder dengan UID miliknya sendiri.
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    // Asal batas angka:
+    // - 999999999999 : nominal maksimum Rp999.999.999.999 (12 digit),
+    //                  sama dengan rules & form Flutter lama.
+    // - 100 karakter : batas judul. Judul hasil scan maks 60 karakter
+    //                  (_buildTitle Flutter); 100 memberi ruang judul manual.
+    // - 50 karakter  : batas nama kategori custom.
+    function isValidTransaction(data) {
+      return data.keys().hasOnly(['title', 'amount', 'date', 'type', 'category'])
+        && data.keys().hasAll(['title', 'amount', 'date', 'type', 'category'])
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 100
+        && data.amount is number
+        && data.amount > 0
+        && data.amount <= 999999999999
+        && data.date is timestamp
+        && data.type in ['income', 'expense']
+        && data.category is string
+        && data.category.size() > 0
+        && data.category.size() <= 50;
+    }
+
+    match /users/{userId} {
+      // Dokumen induk users/{uid} (tidak menyimpan transaksi) — sama
+      // seperti aturan Flutter lama: hanya pemiliknya.
+      allow read, write: if isOwner(userId);
+
+      match /transactions/{transactionId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+                              && isValidTransaction(request.resource.data);
+      }
+    }
+
+    // Path lain tidak disebut -> otomatis DITOLAK (default deny).
+  }
+}

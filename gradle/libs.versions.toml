@@ -25,6 +25,14 @@ firebaseBom = "35.2.0"
 # Fungsi Task.await() agar API Firebase bisa dipakai di coroutine.
 kotlinxCoroutines = "1.11.0"
 
+# --- Tambahan Tahap 3 (Masuk dengan Google) ---
+# Credential Manager: API Android resmi untuk menampilkan lembar "pilih akun
+# Google". 1.6.0 = rilis STABIL terbaru (8 April 2026); 1.7.0 masih alpha.
+credentials = "1.6.0"
+# Library Google ID: membaca ID token Google dari hasil Credential Manager.
+# 1.2.1 = rilis terbaru (16 September 2026).
+googleId = "1.2.1"
+
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
@@ -56,6 +64,12 @@ firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.r
 firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
 firebase-firestore = { group = "com.google.firebase", name = "firebase-firestore" }
 kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-play-services", version.ref = "kotlinxCoroutines" }
+
+# --- Tambahan Tahap 3 (Masuk dengan Google lewat Credential Manager) ---
+androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }
+# Penghubung Credential Manager ke Google Play services (WAJIB untuk Android 13 ke bawah).
+androidx-credentials-play-services-auth = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
+googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleId" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -10,3 +10,11 @@
 #-keepclassmembers class fqcn.of.javascript.interface.for.webview {
 #   public *;
 #}
+
+# Tahap 3: aturan dari dokumentasi Credential Manager. Saat ini R8 untuk
+# release dimatikan (optimization.enable = false), tetapi aturan ini dipasang
+# sekarang supaya "Masuk dengan Google" tidak rusak jika R8 diaktifkan nanti.
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** {
+  *;
+}

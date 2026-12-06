@@ -60,4 +60,50 @@ class FirebaseErrorMapperTest {
         )
         assertEquals(FirebaseErrorMapper.MSG_UNKNOWN, FirebaseErrorMapper.fromGenericFirebaseMessage(null))
     }
+
+    @Test
+    fun newAuthCodes_tahap3() {
+        assertEquals(
+            true,
+            FirebaseErrorMapper.fromAuthErrorCode("ERROR_ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL").contains("metode login lain"),
+        )
+        assertEquals(
+            "Sesi login sudah berakhir. Silakan login ulang.",
+            FirebaseErrorMapper.fromAuthErrorCode("ERROR_USER_TOKEN_EXPIRED"),
+        )
+    }
+
+    @Test
+    fun googleDeveloperError_pointsToSha1Setup() {
+        // Pesan khas jika SHA-1 belum didaftarkan di Firebase Console.
+        assertEquals(
+            FirebaseErrorMapper.MSG_GOOGLE_NOT_CONFIGURED,
+            FirebaseErrorMapper.fromCredentialManagerMessage("[28444] Developer console is not set up correctly."),
+        )
+        assertEquals(true, FirebaseErrorMapper.MSG_GOOGLE_NOT_CONFIGURED.contains("SHA-1"))
+    }
+
+    @Test
+    fun googleOtherErrors_haveIndonesianMessages() {
+        assertEquals(FirebaseErrorMapper.MSG_NETWORK, FirebaseErrorMapper.fromCredentialManagerMessage("Network error"))
+        assertEquals(FirebaseErrorMapper.MSG_GOOGLE_FAILED, FirebaseErrorMapper.fromCredentialManagerMessage(null))
+    }
+
+    @Test
+    fun cancellationWithSetupProblem_isNotTreatedAsUserCancel() {
+        // Contoh nyata: "[16] Account reauth failed" dilaporkan sebagai pembatalan.
+        assertEquals(true, FirebaseErrorMapper.isGoogleSetupProblem("[16] Account reauth failed"))
+        assertEquals(true, FirebaseErrorMapper.isGoogleSetupProblem("[28444] Developer console is not set up correctly."))
+        // Pembatalan murni oleh pengguna.
+        assertEquals(false, FirebaseErrorMapper.isGoogleSetupProblem("activity is cancelled by the user."))
+        assertEquals(false, FirebaseErrorMapper.isGoogleSetupProblem(null))
+    }
+
+    @Test
+    fun reauthMessage_isIndonesian() {
+        assertEquals(
+            FirebaseErrorMapper.MSG_GOOGLE_REAUTH,
+            FirebaseErrorMapper.fromCredentialManagerMessage("[16] Account reauth failed"),
+        )
+    }
 }

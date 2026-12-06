@@ -18,6 +18,7 @@ class MoneyTrackerApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        container = AppContainer()
+        // Tahap 3: `this` = context Application (hidup selama aplikasi berjalan).
+        container = AppContainer(this)
     }
 }

@@ -36,11 +36,10 @@ Rules, database, gambar kucing, aset, dan tampilan riwayat kosong tidak berubah.
 | Legend pindah ke bawah donut jika lebar halaman < 280dp | 130 donut + 20 jarak + ± 130 legend minimum |
 | 3 kategori + Lainnya (maks. 4 potongan) | `_explicitCategoryLimit = 3` |
 | Animasi muncul 700ms, perubahan 450ms | dipilih (mendekati durasi standar Material: 300–700ms) |
-| Area sentuh titik halaman 32 × 48dp | batas sentuh minimum Material 48dp (tinggi) |
+| Area sentuh titik halaman 48 × 48dp | batas sentuh minimum Material |
 | Warna halaman 1 | Chart Income #7D9D9C, Chart Expense #E08E86 (prompt proyek) |
 | Warna halaman 2 | `_paletteFor`: coral, SlateBlue, DarkNavy 55%, GreyishBlue |
-| Titik halaman: aktif 8dp SlateBlue, tidak aktif 6dp abu pudar, semua bulat | permintaan Balqis (7 Des 2026); Flutter `_PageDotIndicator` memakai garis 6dp → 20dp |
-| Transisi geser: halaman mengecil ke 90% dan memudar ke 35% | dipilih: cukup terasa tanpa membuat teks sulit dibaca saat digeser |
+| Titik halaman: worm indicator, titik 8dp, jarak pusat 20dp | permintaan Balqis (penyempurnaan transisi); bagian 5c |
 | Mulai dari arah jam 3, searah jarum jam | bawaan fl_chart (`startDegreeOffset = 0`) |
 
 Contoh perhitungan (data asli akun utama dari Tahap 4):
@@ -85,9 +84,9 @@ berbeda dari Flutter dan sudah diperbaiki.
    Jika ada transaksi tetapi belum ada pengeluaran, halaman 2 menampilkan
    "Belum ada data pengeluaran…".
 5. **Animasi** (Flutter/fl_chart tanpa animasi di app lama): lihat bagian 5.
-6. **Transisi geser + titik bulat** (permintaan Balqis setelah melihat
-   Tahap 6 di HP): halaman yang digeser mengecil & memudar, dan penanda
-   halaman aktif berupa titik, bukan garis.
+6. **Penanda halaman = worm indicator** (Flutter: titik aktif menjadi garis
+   permanen 20dp). Di sini titik aktif tetap bulat; hanya memanjang selama
+   digeser, lalu kembali bulat (bagian 5c).
 7. Tiap halaman diberi subjudul, titik penanda bisa diketuk, dan semua
    bagian punya teks untuk TalkBack.
 8. Total melampaui batas `Long` → kartu menampilkan "…adalah perkiraan".
@@ -96,14 +95,9 @@ berbeda dari Flutter dan sudah diperbaiki.
 
 **Animasi** (`AnimatedDonut`, tanpa library tambahan):
 - Muncul pertama: cincin tumbuh 0° → 360° saat halamannya PERTAMA kali
-  dibuka (halaman 2: saat geseran lewat tengah). Tanda "sudah muncul"
-  disimpan `rememberSaveable` di tingkat halaman → putar HP atau geser
-  bolak-balik tidak mengulang.
-- Transisi geser: jarak halaman dari tengah (0 = pas di tengah, 1 = satu
-  halaman penuh) → skala `0,9 + 0,1 × (1 − jarak)` dan alfa
-  `0,35 + 0,65 × (1 − jarak)`. Contoh setengah geser (jarak 0,5): skala 0,95,
-  alfa 0,675. Dihitung di `graphicsLayer` (tahap gambar), jadi menggeser
-  tidak memicu recomposition.
+  dibuka (halaman 2: saat geseran lewat tengah; sejak PR #6). Tanda "sudah
+  muncul" disimpan `rememberSaveable` di tingkat halaman → putar HP atau
+  geser bolak-balik tidak mengulang.
 - Nominal berubah: tiap potongan bergerak halus ke proporsi baru. Kunci
   animasi = peta label → proporsi. Snapshot Firestore yang hanya mengubah
   metadata (mis. `hasPendingWrites`) menghasilkan peta yang SAMA → tidak ada
@@ -112,8 +106,63 @@ berbeda dari Flutter dan sudah diperbaiki.
 - Jumlah kategori berubah: kategori baru tumbuh dari 0, kategori hilang
   mengecil ke 0 lalu dibuang; nilai dinormalkan sehingga cincin selalu 360°.
 - "Skala durasi animator" = 0 (Opsi pengembang / setelan aksesibilitas
-  "Hapus animasi") → nilai langsung dipasang tanpa animasi, dan halaman
-  digeser tanpa efek mengecil/memudar.
+  "Hapus animasi") → nilai langsung dipasang tanpa animasi.
+
+## 5c. Worm page indicator (penyempurnaan transisi)
+
+Urutan: **titik bulat → memanjang seperti strip → berpindah → kembali titik
+bulat**. Tidak ada strip permanen; saat diam semua penanda bulat, yang aktif
+berwarna SlateBlue, yang lain GreyishBlue 40%.
+
+Mekanisme (di `WormPageIndicator`, digambar di `drawBehind`):
+1. Posisi jari `p = currentPage + currentPageOffsetFraction` (0 = halaman 1,
+   1 = halaman 2). Berubah setiap frame selama jari bergerak.
+2. Ujung DEPAN cacing = titik asal → titik tujuan pada separuh pertama
+   geseran (p 0 → 0,5); ujung BELAKANG menyusul pada separuh kedua
+   (p 0,5 → 1). Tiap ujung memakai kurva FastOutSlowIn.
+3. Cacing = `drawRoundRect` dari ujung kiri − jari-jari sampai ujung kanan +
+   jari-jari, tinggi tetap 8dp, sudut bulat 4dp → saat kedua ujung di tempat
+   yang sama bentuknya lingkaran sempurna 8dp.
+4. Geser balik: rumus yang sama dengan p menurun, sehingga ujung kiri yang
+   memimpin. Batal: pager kembali ke halaman semula, p kembali, cacing
+   menyusut kembali ke titik asal.
+5. Ketuk titik: pager pindah halus (pegas bawaan), cacing ikut merayap.
+
+Panjang cacing dari posisi jari (pusat-ke-pusat 20dp, diameter 8dp):
+
+| Geseran | Ujung depan | Ujung belakang | Panjang |
+|---|---|---|---|
+| 0% | 0 | 0 | 8dp (titik) |
+| 10% | 0,134 | 0 | 0,134 × 20 + 8 = 10,7dp |
+| 25% | 0,776 | 0 | 23,5dp |
+| 50% | 1 | 0 | 20 + 8 = **28dp** (strip penuh) |
+| 75% | 1 | 0,776 | 12,5dp |
+| 100% | 1 | 1 | 8dp (titik di halaman 2) |
+
+(Angka ujung = FastOutSlowIn dari separuh geseran; mis. 25% → 0,25 / 0,5 =
+0,5 → kurva(0,5) = 0,776.)
+
+Parameter (bagian atas `SummaryChartCard.kt`):
+
+| Konstanta | Nilai | Fungsi |
+|---|---|---|
+| `WORM_DOT_SIZE` | 8.dp | diameter titik = tinggi cacing |
+| `WORM_DOT_SPACING` | 20.dp | jarak pusat ke pusat (celah 12dp); panjang maks. = spacing + diameter |
+| `WORM_TOUCH_SIZE` | 48.dp | area sentuh per titik |
+| `WORM_ACTIVE_COLOR` | SlateBlue | warna titik aktif / cacing |
+| `WORM_INACTIVE_COLOR` | GreyishBlue 40% | warna titik lain |
+| `WORM_STRETCH_SPLIT` | 0.5f | bagian geseran untuk tiap ujung; 0,4 = kedua ujung sedikit tumpang tindih |
+| `WORM_EASING` | FastOutSlowInEasing | kurva gerak tiap ujung; `LinearEasing` = lurus mengikuti jari |
+
+Area sentuh: dua kotak 48 × 48dp berdampingan (lebar total 96dp) di tengah;
+titik berada di dalam kotaknya masing-masing (pusat ±10dp dari tengah),
+jadi tidak bertumpuk walaupun titiknya berdekatan.
+
+Tidak ada efek skala, fade, parallax, atau perubahan ukuran kartu: efek
+skala & fade dari PR #6 (transisi pertama) DIHAPUS atas permintaan Balqis;
+hanya penanda halaman yang beranimasi. Animasi donut, pager, dan angka tidak berubah.
+
+## 5d. Sesi, responsif, aksesibilitas (lanjutan bagian 5)
 
 **Sesi**: isi kartu dibungkus `key(owner)` (`SessionKey` dari state Ready).
 Logout / ganti akun / sesi baru → pager kembali ke halaman 1, semua `remember`
@@ -163,7 +212,7 @@ Belum ada test Compose (UI test butuh emulator/HP); bagian 5 diuji manual (G9–
 | G2 | Tambah Pemasukan Rp150.000 | Kartu tampil, donut tumbuh sekali; halaman 1: Pemasukan 100% Rp150.000, Pengeluaran 0% Rp0. Halaman 2: "Belum ada data pengeluaran…" |
 | G3 | Tambah Pengeluaran Rp50.000 (Makanan) | Halaman 1 bergerak halus ke 75% / 25%; halaman 2: Makanan 100% Rp50.000 |
 | G4 | Tambah pengeluaran Transportasi 40.000, Belanja 30.000, Hiburan 10.000, Tagihan 5.000 | Halaman 2: Makanan 37% · Transportasi 30% · Belanja 22% · Lainnya 11% (Rp15.000) |
-| G5 | Geser kiri-kanan pelan-pelan, lalu ketuk titik penanda | Halaman yang digeser mengecil & memudar lalu kembali penuh; donut halaman 2 tumbuh saat pertama dibuka saja; titik aktif = titik bulat gelap (bukan garis) |
+| G5 | Geser kiri-kanan, ketuk titik penanda | Lihat W1–W10 di bawah |
 | G6 | Edit / hapus transaksi | Potongan bergerak halus ke nilai baru; kategori yang hilang mengecil lalu hilang |
 | G7 | Putar HP saat di halaman 2 | Tetap di halaman 2; animasi muncul tidak diulang; layout landscape rapi |
 | G8 | (Akun data asli, HANYA LIHAT) | Halaman 1: Pemasukan 51% Rp1.122.000, Pengeluaran 49% Rp1.068.100; halaman 2: 3 kategori pengeluaran terbesar + Lainnya |
@@ -173,6 +222,20 @@ Belum ada test Compose (UI test butuh emulator/HP); bagian 5 diuji manual (G9–
 | G12 | Opsi pengembang → Skala durasi animator: Nonaktif | Donut langsung tampil tanpa animasi |
 | G13 | TalkBack aktif, sentuh donut, legend, titik | Dibacakan kategori, nominal, persen, dan halaman aktif |
 | G14 | Mode pesawat, tambah transaksi | Grafik berubah; peringatan pending Tahap 5 tetap tampil |
+
+### Uji worm indicator (W1–W10)
+| No | Langkah | Harapan |
+|---|---|---|
+| W1 | Diam di halaman 1 | Dua titik bulat; kiri gelap, kanan abu |
+| W2 | Geser pelan ke halaman 2 | Titik gelap memanjang ke kanan mengikuti jari (strip penuh ± di tengah geseran), lalu ekor menyusul; tiba di kanan sebagai titik bulat |
+| W3 | Geser balik pelan ke halaman 1 | Sama, arah sebaliknya |
+| W4 | Geser ± 30% lalu lepas | Cacing menyusut kembali ke titik kiri dengan halus |
+| W5 | Kibas cepat | Cacing bergerak cepat, berhenti sebagai titik bulat |
+| W6 | Ketuk titik kanan, lalu kiri | Halaman pindah halus, cacing ikut merayap |
+| W7 | Geser kiri-kanan berulang cepat | Tidak macet / crash; selalu berhenti sebagai titik bulat |
+| W8 | Tarik melewati tepi (halaman 1 ke kanan) | Cacing tetap titik bulat di kiri |
+| W9 | Putar HP di halaman 2 | Titik kanan tetap aktif |
+| W10 | TalkBack: sentuh titik | Dibaca "Halaman 2 dari 2: Pengeluaran per Kategori", terpilih / tidak |
 
 Asal angka G4: total pengeluaran 50.000 + 40.000 + 30.000 + 10.000 + 5.000 =
 135.000; Makanan 37,04% → 37, Transportasi 29,63% → 30 (sisa terbesar),

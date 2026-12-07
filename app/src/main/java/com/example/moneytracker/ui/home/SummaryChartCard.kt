@@ -1,10 +1,9 @@
 package com.example.moneytracker.ui.home
 
 import android.provider.Settings
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -24,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,11 +42,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -70,7 +71,7 @@ import com.example.moneytracker.ui.theme.AppRadius
 import com.example.moneytracker.utils.RupiahFormatter
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlin.math.absoluteValue
+import kotlin.math.floor
 
 /** Ukuran donut maksimum (asal Flutter: `SizedBox(130, 130)`). */
 private val DONUT_MAX_SIZE = 130.dp
@@ -89,17 +90,6 @@ private val SECTION_GAP = 3.dp
 /** Di bawah lebar ini legend dipindah ke bawah donut (mis. HP 320dp / huruf besar). */
 private val STACK_BELOW_WIDTH = 280.dp
 
-/**
- * Transisi saat digeser: halaman yang sedang keluar/masuk mengecil ke 90% dan
- * memudar ke 35%, lalu kembali 100% saat pas di tengah.
- */
-private const val PAGE_MIN_SCALE = 0.9f
-private const val PAGE_MIN_ALPHA = 0.35f
-
-/** Titik penanda halaman: aktif 8dp gelap, tidak aktif 6dp pudar (keduanya bulat). */
-private val DOT_ACTIVE = 8.dp
-private val DOT_INACTIVE = 6.dp
-
 /** Animasi: muncul pertama 700ms, perubahan nominal 450ms. */
 private const val REVEAL_MS = 700
 private const val CHANGE_MS = 450
@@ -117,6 +107,36 @@ private val CATEGORY_COLORS = listOf(
     AppColors.DarkNavy.copy(alpha = 0.55f),
     AppColors.GreyishBlue,
 )
+
+// ------------------------------------------------------------------------
+// Worm page indicator — ubah angka di bawah untuk menyetel tampilannya.
+// ------------------------------------------------------------------------
+
+/** Diameter titik = tinggi "cacing" saat memanjang (tetap sama). */
+private val WORM_DOT_SIZE = 8.dp
+
+/**
+ * Jarak pusat titik ke pusat titik. Celah antartitik = 20 − 8 = 12dp.
+ * Panjang maksimum saat memanjang (geser 50%) = 20 + 8 = 28dp.
+ */
+private val WORM_DOT_SPACING = 20.dp
+
+/** Area sentuh tiap titik (minimum Material 48 × 48dp); visual titik tetap 8dp. */
+private val WORM_TOUCH_SIZE = 48.dp
+
+/** Warna titik aktif / cacing (gelap) dan titik tidak aktif (abu pudar). */
+private val WORM_ACTIVE_COLOR = AppColors.SlateBlue
+private val WORM_INACTIVE_COLOR = AppColors.GreyishBlue.copy(alpha = 0.4f)
+
+/**
+ * Bagian depan memakai separuh PERTAMA geseran untuk sampai ke titik tujuan,
+ * bagian belakang memakai separuh KEDUA untuk menyusul. 0,5 = tepat bergantian;
+ * angka lebih kecil (mis. 0,4) = kedua ujung sedikit tumpang tindih (lebih "lentur").
+ */
+private const val WORM_STRETCH_SPLIT = 0.5f
+
+/** Kurva tiap ujung: mulai pelan, cepat di tengah, melambat di akhir. */
+private val WORM_EASING = FastOutSlowInEasing
 
 private val PAGE_TITLES = listOf("Pemasukan vs Pengeluaran", "Pengeluaran per Kategori")
 
@@ -197,18 +217,6 @@ private fun ChartCardContent(summary: FinancialSummary, transactions: List<Trans
             verticalAlignment = Alignment.Top,
             modifier = Modifier.fillMaxWidth(),
         ) { page ->
-            // Jarak halaman ini dari posisi tengah: 0 = pas di tengah, 1 = satu halaman penuh.
-            // Dibaca di graphicsLayer (tahap gambar), jadi menggeser tidak memicu recomposition.
-            val pageModifier = Modifier.graphicsLayer {
-                if (!animationsEnabled) return@graphicsLayer
-                val offset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
-                    .absoluteValue
-                    .coerceIn(0f, 1f)
-                val scale = lerp(PAGE_MIN_SCALE, 1f, 1f - offset)
-                scaleX = scale
-                scaleY = scale
-                alpha = lerp(PAGE_MIN_ALPHA, 1f, 1f - offset)
-            }
             val isCurrent = pagerState.currentPage == page
             when (page) {
                 0 -> DonutPage(
@@ -218,7 +226,6 @@ private fun ChartCardContent(summary: FinancialSummary, transactions: List<Trans
                     emptyMessage = "Belum ada data transaksi untuk ditampilkan.",
                     animationsEnabled = animationsEnabled,
                     isCurrentPage = isCurrent,
-                    modifier = pageModifier,
                 )
                 else -> DonutPage(
                     title = PAGE_TITLES[1],
@@ -227,14 +234,19 @@ private fun ChartCardContent(summary: FinancialSummary, transactions: List<Trans
                     emptyMessage = "Belum ada data pengeluaran untuk ditampilkan.",
                     animationsEnabled = animationsEnabled,
                     isCurrentPage = isCurrent,
-                    modifier = pageModifier,
                 )
             }
         }
         Spacer(Modifier.height(6.dp))
-        PageIndicator(
-            currentPage = pagerState.currentPage,
-            onSelect = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
+        WormPageIndicator(
+            pagerState = pagerState,
+            onSelect = { index ->
+                scope.launch {
+                    // Pindah halus (pegas bawaan pager); cacing ikut bergerak karena
+                    // ia membaca posisi pager setiap frame.
+                    if (animationsEnabled) pagerState.animateScrollToPage(index) else pagerState.scrollToPage(index)
+                }
+            },
         )
     }
 }
@@ -247,9 +259,8 @@ private fun DonutPage(
     emptyMessage: String,
     animationsEnabled: Boolean,
     isCurrentPage: Boolean,
-    modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth()) {
         Text(title, color = AppColors.DarkNavy.copy(alpha = 0.6f), fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
         if (data.isEmpty) {
@@ -444,37 +455,74 @@ private fun LegendRow(slice: ChartSlice, color: Color) {
 }
 
 /**
- * Titik penanda halaman. Semua penanda berbentuk titik bulat (permintaan
- * Balqis, 7 Des 2026 — bukan garis melebar seperti `_PageDotIndicator`
- * Flutter): aktif 8dp SlateBlue, tidak aktif 6dp abu pudar, berubah halus.
- * Titik tetap kecil secara visual, tetapi area sentuhnya 32dp × 48dp per
- * titik (tidak bertumpuk), dan TalkBack membacakan halaman mana yang aktif.
+ * Worm page indicator: titik penanda halaman yang "merayap" mengikuti jari.
+ *
+ * - Diam: semua titik bulat; titik halaman aktif berwarna gelap.
+ * - Digeser: posisi jari `p = currentPage + currentPageOffsetFraction`
+ *   (0 = halaman 1, 1 = halaman 2, nilai di antaranya = sedang digeser).
+ *   Ujung DEPAN cacing bergerak ke titik tujuan pada separuh pertama geseran,
+ *   lalu ujung BELAKANG menyusul pada separuh kedua:
+ *   titik → memanjang seperti strip → berpindah → kembali titik bulat.
+ * - Geser balik: rumus yang sama berjalan terbalik (ujung kiri yang memimpin).
+ * - Batal: pager kembali ke halaman semula, p kembali, cacing ikut menyusut.
+ *
+ * Dibaca di `drawBehind` (tahap gambar), jadi mengikuti jari setiap frame
+ * tanpa recomposition. Area sentuh tiap titik 48 × 48dp (tidak bertumpuk),
+ * titiknya tetap kecil; TalkBack membacakan "Halaman 1 dari 2: …" + status
+ * terpilih. Tetap di tengah bawah kartu.
  */
 @Composable
-private fun PageIndicator(currentPage: Int, onSelect: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-        PAGE_TITLES.forEachIndexed { index, title ->
-            val active = index == currentPage
-            val dotSize by animateDpAsState(if (active) DOT_ACTIVE else DOT_INACTIVE, label = "ukuranTitik")
-            val dotColor by animateColorAsState(
-                if (active) AppColors.SlateBlue else AppColors.GreyishBlue.copy(alpha = 0.4f),
-                label = "warnaTitik",
-            )
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(width = 32.dp, height = 48.dp)
-                    .clickable(onClickLabel = "Buka halaman $title") { onSelect(index) }
-                    .semantics {
-                        role = Role.Tab
-                        selected = active
-                        contentDescription = "Halaman ${index + 1} dari ${PAGE_TITLES.size}: $title"
-                    },
-            ) {
+private fun WormPageIndicator(pagerState: PagerState, onSelect: (Int) -> Unit) {
+    val pageCount = PAGE_TITLES.size
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(
+            modifier = Modifier.drawBehind {
+                val radius = WORM_DOT_SIZE.toPx() / 2f
+                val spacing = WORM_DOT_SPACING.toPx()
+                val centerY = size.height / 2f
+                // Pusat titik ke-i: rata tengah di dalam baris area sentuh.
+                fun dotX(i: Int) = size.width / 2f + (i - (pageCount - 1) / 2f) * spacing
+
+                // 1) Semua titik bulat abu (posisi tetap).
+                for (i in 0 until pageCount) {
+                    drawCircle(WORM_INACTIVE_COLOR, radius, Offset(dotX(i), centerY))
+                }
+
+                // 2) Cacing aktif.
+                val position = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                    .coerceIn(0f, (pageCount - 1).toFloat())
+                val from = floor(position).toInt().coerceAtMost((pageCount - 2).coerceAtLeast(0))
+                val to = (from + 1).coerceAtMost(pageCount - 1)
+                val progress = position - from // 0..1 antara titik `from` dan `to`
+                val head = lerp(dotX(from), dotX(to), WORM_EASING.transform((progress / WORM_STRETCH_SPLIT).coerceIn(0f, 1f)))
+                val tail = lerp(
+                    dotX(from),
+                    dotX(to),
+                    WORM_EASING.transform(((progress - (1f - WORM_STRETCH_SPLIT)) / WORM_STRETCH_SPLIT).coerceIn(0f, 1f)),
+                )
+                val left = minOf(head, tail) - radius
+                val right = maxOf(head, tail) + radius
+                // Tinggi tetap = diameter, ujung bulat (radius = setengah tinggi).
+                // Saat diam head == tail -> lebar = diameter -> lingkaran sempurna.
+                drawRoundRect(
+                    color = WORM_ACTIVE_COLOR,
+                    topLeft = Offset(left, centerY - radius),
+                    size = Size(right - left, radius * 2f),
+                    cornerRadius = CornerRadius(radius, radius),
+                )
+            },
+        ) {
+            PAGE_TITLES.forEachIndexed { index, title ->
+                val active = pagerState.currentPage == index
                 Box(
                     Modifier
-                        .size(dotSize)
-                        .background(dotColor, CircleShape),
+                        .size(WORM_TOUCH_SIZE)
+                        .clickable(onClickLabel = "Buka halaman $title") { onSelect(index) }
+                        .semantics {
+                            role = Role.Tab
+                            selected = active
+                            contentDescription = "Halaman ${index + 1} dari $pageCount: $title"
+                        },
                 )
             }
         }

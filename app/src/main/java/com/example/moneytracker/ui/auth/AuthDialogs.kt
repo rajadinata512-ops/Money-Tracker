@@ -29,8 +29,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.example.moneytracker.domain.AuthValidator
+import com.example.moneytracker.ui.components.PendingWritesWarning
 import com.example.moneytracker.ui.theme.AppColors
 import com.example.moneytracker.ui.theme.AppRadius
+import com.example.moneytracker.viewmodel.PendingWriteStatus
 
 /**
  * Dialog "Reset Password" — padanan `_showForgotPasswordDialog` (Flutter).
@@ -130,6 +132,9 @@ fun GuestSwitchDialog(
     targetLabel: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    pendingWrites: PendingWriteStatus = PendingWriteStatus.NONE,
+    isSyncingPending: Boolean = false,
+    onSyncPending: () -> Unit = {},
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -139,16 +144,25 @@ fun GuestSwitchDialog(
             Text("Tinggalkan akun Tamu?", color = AppColors.DarkNavy, fontWeight = FontWeight.Bold)
         },
         text = {
-            Text(
-                "Anda sedang memakai akun Tamu. Transaksi tamu tersimpan di Cloud Firestore " +
-                    "berdasarkan UID anonymous akun tamu ini.\n\n" +
-                    "Jika Anda masuk ke $targetLabel, transaksi tamu TIDAK ikut pindah dan " +
-                    "akun tamu tidak bisa dibuka lagi.\n\n" +
-                    "Agar transaksi tamu tetap aman, pilih Batal lalu gunakan \"Daftar\" " +
-                    "untuk membuat akun baru — data tamu otomatis ikut ke akun baru.",
-                color = AppColors.DarkNavy.copy(alpha = 0.8f),
-                fontSize = 14.sp,
-            )
+            Column {
+                Text(
+                    "Anda sedang memakai akun Tamu. Transaksi tamu tersimpan di Cloud Firestore " +
+                        "berdasarkan UID anonymous akun tamu ini.\n\n" +
+                        "Jika Anda masuk ke $targetLabel, transaksi tamu TIDAK ikut pindah dan " +
+                        "akun tamu tidak bisa dibuka lagi.\n\n" +
+                        "Agar transaksi tamu tetap aman, pilih Batal lalu gunakan \"Daftar\" " +
+                        "untuk membuat akun baru — data tamu otomatis ikut ke akun baru.",
+                    color = AppColors.DarkNavy.copy(alpha = 0.8f),
+                    fontSize = 14.sp,
+                )
+                // Tahap 4: perubahan tertunda (atau status yang belum diketahui).
+                PendingWritesWarning(
+                    status = pendingWrites,
+                    isGuest = true,
+                    isSyncing = isSyncingPending,
+                    onSync = onSyncPending,
+                )
+            }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {

@@ -48,12 +48,15 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.moneytracker.data.model.SessionUser
+import com.example.moneytracker.ui.components.PendingWritesWarning
 import com.example.moneytracker.ui.theme.AppColors
 import com.example.moneytracker.ui.theme.AppRadius
 import com.example.moneytracker.ui.theme.MoneyTrackerTheme
+import com.example.moneytracker.viewmodel.PendingWriteStatus
 
 /**
  * SEMENTARA (Tahap 3): pengganti dashboard untuk menguji autentikasi.
+ * Tahap 4 menambahkan slot [extraContent] untuk bagian uji transaksi.
  * Diganti dashboard asli di Tahap 5; info akun dipindah ke bottom sheet
  * profil di Tahap 8.
  *
@@ -71,8 +74,13 @@ fun HomePlaceholderScreen(
     onLoginClick: () -> Unit,
     onLogoutConfirmed: () -> Unit,
     modifier: Modifier = Modifier,
+    pendingWrites: PendingWriteStatus = PendingWriteStatus.NONE,
+    isSyncingPending: Boolean = false,
+    onSyncPending: () -> Unit = {},
+    extraContent: @Composable () -> Unit = {},
 ) {
-    var showLogoutDialog by rememberSaveable { mutableStateOf(false) }
+    // Di-key dengan UID: dialog tidak terbawa ke akun lain.
+    var showLogoutDialog by rememberSaveable(user.uid) { mutableStateOf(false) }
 
     Surface(modifier = modifier.fillMaxSize(), color = AppColors.OffWhite) {
         Column(
@@ -85,7 +93,7 @@ fun HomePlaceholderScreen(
         ) {
             Text("Money Tracker", color = AppColors.DarkNavy, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Text(
-                "Layar sementara Tahap 3 untuk menguji login. Dashboard dibangun di Tahap 5.",
+                "Layar sementara untuk menguji login (Tahap 3) dan transaksi (Tahap 4). Dashboard dibangun di Tahap 5.",
                 color = AppColors.DarkNavy.copy(alpha = 0.6f),
                 fontSize = 13.sp,
             )
@@ -117,6 +125,8 @@ fun HomePlaceholderScreen(
                 }
             }
 
+            extraContent()
+
             Button(
                 onClick = { showLogoutDialog = true },
                 enabled = !isBusy,
@@ -141,6 +151,9 @@ fun HomePlaceholderScreen(
     if (showLogoutDialog) {
         LogoutDialog(
             isGuest = user.isAnonymous,
+            pendingWrites = pendingWrites,
+            isSyncingPending = isSyncingPending,
+            onSyncPending = onSyncPending,
             onConfirm = {
                 showLogoutDialog = false
                 onLogoutConfirmed()
@@ -226,6 +239,9 @@ private fun ButtonContent(icon: ImageVector, text: String, tint: Color = AppColo
 @Composable
 private fun LogoutDialog(
     isGuest: Boolean,
+    pendingWrites: PendingWriteStatus,
+    isSyncingPending: Boolean,
+    onSyncPending: () -> Unit,
     onConfirm: () -> Unit,
     onRegisterInstead: () -> Unit,
     onDismiss: () -> Unit,
@@ -242,17 +258,27 @@ private fun LogoutDialog(
             )
         },
         text = {
-            Text(
-                if (isGuest) {
-                    "Akun tamu tidak punya email atau password, jadi setelah keluar akun ini TIDAK bisa " +
-                        "dibuka lagi dan transaksi tamu tidak dapat diakses.\n\n" +
-                        "Daftarkan akun terlebih dahulu agar transaksi tetap aman."
-                } else {
-                    "Anda bisa masuk lagi kapan saja dengan akun yang sama."
-                },
-                color = AppColors.DarkNavy.copy(alpha = 0.8f),
-                fontSize = 14.sp,
-            )
+            Column {
+                Text(
+                    if (isGuest) {
+                        "Akun tamu tidak punya email atau password, jadi setelah keluar akun ini TIDAK bisa " +
+                            "dibuka lagi dan transaksi tamu tidak dapat diakses.\n\n" +
+                            "Daftarkan akun terlebih dahulu agar transaksi tetap aman."
+                    } else {
+                        "Anda bisa masuk lagi kapan saja dengan akun yang sama."
+                    },
+                    color = AppColors.DarkNavy.copy(alpha = 0.8f),
+                    fontSize = 14.sp,
+                )
+                // Tahap 4: perubahan yang belum dikonfirmasi server, atau
+                // status yang belum diketahui (data belum termuat).
+                PendingWritesWarning(
+                    status = pendingWrites,
+                    isGuest = isGuest,
+                    isSyncing = isSyncingPending,
+                    onSync = onSyncPending,
+                )
+            }
         },
         dismissButton = {
             Row {
@@ -268,7 +294,7 @@ private fun LogoutDialog(
         },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text(if (isGuest) "Tetap Keluar" else "Keluar", color = AppColors.Expense, fontWeight = FontWeight.SemiBold)
+                Text(if (isGuest || pendingWrites.needsWarning) "Tetap Keluar" else "Keluar", color = AppColors.Expense, fontWeight = FontWeight.SemiBold)
             }
         },
     )

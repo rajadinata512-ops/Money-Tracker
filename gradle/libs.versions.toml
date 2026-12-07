@@ -71,6 +71,12 @@ androidx-credentials = { group = "androidx.credentials", name = "credentials", v
 androidx-credentials-play-services-auth = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
 googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleId" }
 
+# --- Tambahan Tahap 4 (khusus unit test) ---
+# runTest, StandardTestDispatcher, Dispatchers.setMain untuk menguji
+# TransactionViewModel. Versi sama dengan kotlinx-coroutines-play-services
+# (kotlinxCoroutines = 1.11.0) supaya semua modul coroutines satu versi.
+kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
+
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

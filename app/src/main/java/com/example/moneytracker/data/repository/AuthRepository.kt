@@ -3,6 +3,7 @@ package com.example.moneytracker.data.repository
 import android.content.Context
 import com.example.moneytracker.data.model.SessionUser
 import com.example.moneytracker.data.remote.GoogleCredentialDataSource
+import com.example.moneytracker.domain.SessionNumbering
 import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
@@ -67,22 +68,29 @@ sealed interface GoogleSignInResult {
  *
  * Repository ini dibuat SATU KALI per aplikasi (di AppContainer), jadi
  * listener tidak perlu dilepas.
+ *
+ * Tahap 4: mengimplementasikan [SessionSource] (hanya menandai `session`
+ * sebagai `override`; perilaku autentikasi tidak berubah).
  */
 class AuthRepository(
     private val auth: FirebaseAuth,
     private val googleCredentialDataSource: GoogleCredentialDataSource,
-) {
+) : SessionSource {
 
-    private val _session = MutableStateFlow(auth.currentUser?.toSessionUser())
+    /** Penghitung nomor sesi; lihat [SessionUser.sessionId]. */
+    private var lastSessionId = 0L
+
+    private val _session = MutableStateFlow<SessionUser?>(null)
 
     /** Pengguna yang sedang login, atau `null` jika belum/tidak login. */
-    val session: StateFlow<SessionUser?> = _session.asStateFlow()
+    override val session: StateFlow<SessionUser?> = _session.asStateFlow()
 
     private val authStateListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-        _session.value = firebaseAuth.currentUser?.toSessionUser()
+        publishSession(firebaseAuth.currentUser)
     }
 
     init {
+        publishSession(auth.currentUser)
         auth.addAuthStateListener(authStateListener)
     }
 
@@ -206,7 +214,27 @@ class AuthRepository(
     }
 
     private fun publishCurrentUser() {
-        _session.value = auth.currentUser?.toSessionUser()
+        publishSession(auth.currentUser)
+    }
+
+    /**
+     * Satu-satunya tempat [session] diperbarui (dipanggil dari listener
+     * Firebase maupun setelah operasi akun), supaya nomor sesi konsisten:
+     * - UID sama dengan sesi yang sedang aktif (mis. account linking,
+     *   pembaruan profil) -> nomor sesi TETAP.
+     * - Masuk dari keadaan keluar, atau UID berbeda -> nomor sesi BARU.
+     * Karena nomor ini ikut di nilai StateFlow, "keluar lalu masuk lagi ke
+     * akun yang sama" tetap terdeteksi walaupun nilai `null` di antaranya
+     * terlewat oleh pengamat (StateFlow hanya menyimpan nilai terakhir).
+     */
+    @Synchronized
+    private fun publishSession(firebaseUser: FirebaseUser?) {
+        if (firebaseUser == null) {
+            _session.value = null
+            return
+        }
+        val sessionId = SessionNumbering.sessionIdFor(_session.value, firebaseUser.uid) { ++lastSessionId }
+        _session.value = firebaseUser.toSessionUser().copy(sessionId = sessionId)
     }
 
     private fun FirebaseUser.toSessionUser(): SessionUser {

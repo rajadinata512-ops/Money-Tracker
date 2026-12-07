@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -32,12 +33,18 @@ import com.example.moneytracker.ui.auth.GuestSwitchDialog
 import com.example.moneytracker.ui.auth.LoginScreen
 import com.example.moneytracker.ui.components.AppSnackbarHost
 import com.example.moneytracker.ui.components.AppSnackbarVisuals
+import com.example.moneytracker.ui.diagnostics.TransactionDiagnostics
 import com.example.moneytracker.ui.home.HomePlaceholderScreen
 import com.example.moneytracker.ui.theme.AppColors
 import com.example.moneytracker.viewmodel.AuthState
 import com.example.moneytracker.viewmodel.AuthUiState
 import com.example.moneytracker.viewmodel.AuthViewModel
 import com.example.moneytracker.viewmodel.BusyAction
+import com.example.moneytracker.viewmodel.PendingWriteStatus
+import com.example.moneytracker.viewmodel.TransactionViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
 /**
@@ -53,18 +60,53 @@ import kotlinx.coroutines.launch
  * tampil walau layar di bawahnya berganti.
  */
 @Composable
-fun MoneyTrackerApp(viewModel: AuthViewModel = viewModel(factory = AuthViewModel.Factory)) {
+fun MoneyTrackerApp(
+    viewModel: AuthViewModel = viewModel(factory = AuthViewModel.Factory),
+    transactionViewModel: TransactionViewModel = viewModel(factory = TransactionViewModel.Factory),
+) {
     val authState by viewModel.authState.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     // Context di dalam setContent = Activity; dibutuhkan lembar pilih akun Google.
     val activityContext = LocalContext.current
 
-    // Pesan dari ViewModel -> Snackbar. Pesan baru menggantikan pesan lama.
-    LaunchedEffect(viewModel) {
-        viewModel.messages.collect { message ->
-            snackbarHostState.currentSnackbarData?.dismiss()
-            launch { snackbarHostState.showSnackbar(AppSnackbarVisuals(message.text, message.kind)) }
+    val pendingWrites by transactionViewModel.pendingWrites.collectAsStateWithLifecycle()
+    val isSyncingPending by transactionViewModel.isSyncingPending.collectAsStateWithLifecycle()
+    // Identitas SESI (UID + nomor sesi): keluar lalu masuk lagi ke akun yang
+    // sama dianggap sesi baru, jadi Snackbar sesi lama tetap ditutup.
+    val currentSession = (authState as? AuthState.LoggedIn)?.user?.sessionKey
+
+    // Pesan dari kedua ViewModel -> satu Snackbar. Hanya ADA SATU slot: pesan
+    // baru membatalkan pesan sebelumnya (yang tampil maupun yang masih antre),
+    // jadi tidak ada antrean Snackbar lama yang bisa "menyusul" ke akun lain.
+    // Pesan transaksi membawa UID pemiliknya (sudah disaring di ViewModel);
+    // pesan autentikasi tidak punya pemilik (null).
+    val latestSession by rememberUpdatedState(currentSession)
+    val snackbarSlot = remember { SnackbarSlot() }
+    LaunchedEffect(viewModel, transactionViewModel) {
+        merge(
+            viewModel.messages.map { AppSnackbarVisuals(it.text, it.kind, ownerUid = null) },
+            transactionViewModel.messages.map {
+                AppSnackbarVisuals(it.message.text, it.message.kind, ownerUid = it.ownerUid, ownerSessionId = it.sessionId)
+            },
+        ).collect { visuals ->
+            // Lapisan pengaman kedua: pesan milik sesi lain dibuang.
+            if (!visuals.belongsTo(latestSession)) return@collect
+            snackbarSlot.job?.cancel()
+            snackbarSlot.visuals = visuals
+            // Membatalkan showSnackbar = Snackbar langsung ditutup (finally di SnackbarHostState).
+            snackbarSlot.job = launch { snackbarHostState.showSnackbar(visuals) }
+        }
+    }
+
+    // Saat sesi berganti/logout, Snackbar transaksi milik sesi lain ditutup.
+    // Snackbar autentikasi (mis. "Berhasil masuk.") tidak disentuh.
+    LaunchedEffect(currentSession) {
+        val shown = snackbarSlot.visuals
+        if (shown != null && !shown.belongsTo(currentSession)) {
+            snackbarSlot.job?.cancel()
+            snackbarSlot.job = null
+            snackbarSlot.visuals = null
         }
     }
 
@@ -87,6 +129,9 @@ fun MoneyTrackerApp(viewModel: AuthViewModel = viewModel(factory = AuthViewModel
                 user = state.user,
                 uiState = uiState,
                 viewModel = viewModel,
+                transactionViewModel = transactionViewModel,
+                pendingWrites = pendingWrites,
+                isSyncingPending = isSyncingPending,
                 onGoogleClick = { viewModel.signInWithGoogle(activityContext) },
             )
         }
@@ -114,6 +159,9 @@ fun MoneyTrackerApp(viewModel: AuthViewModel = viewModel(factory = AuthViewModel
             targetLabel = request.targetLabel,
             onConfirm = viewModel::confirmGuestSwitch,
             onDismiss = viewModel::dismissGuestSwitch,
+            pendingWrites = pendingWrites,
+            isSyncingPending = isSyncingPending,
+            onSyncPending = transactionViewModel::syncPendingWrites,
         )
     }
 }
@@ -128,6 +176,9 @@ private fun LoggedInContent(
     user: SessionUser,
     uiState: AuthUiState,
     viewModel: AuthViewModel,
+    transactionViewModel: TransactionViewModel,
+    pendingWrites: PendingWriteStatus,
+    isSyncingPending: Boolean,
     onGoogleClick: () -> Unit,
 ) {
     var guestLoginMode by rememberSaveable(user.uid) { mutableStateOf<Boolean?>(null) }
@@ -157,6 +208,15 @@ private fun LoggedInContent(
             onRegisterClick = { guestLoginMode = true },
             onLoginClick = { guestLoginMode = false },
             onLogoutConfirmed = viewModel::signOut,
+            pendingWrites = pendingWrites,
+            isSyncingPending = isSyncingPending,
+            onSyncPending = transactionViewModel::syncPendingWrites,
+            extraContent = {
+                // Diagnostik transaksi: isi nyata hanya di build debug
+                // (app/src/debug); di build release fungsi ini kosong.
+                // expectedSession = sesi (UID + nomor sesi) yang ditampilkan layar ini.
+                TransactionDiagnostics(viewModel = transactionViewModel, expectedSession = user.sessionKey)
+            },
         )
     }
 }
@@ -172,4 +232,10 @@ private fun LoadingScreen() {
             }
         }
     }
+}
+
+/** Satu-satunya Snackbar yang sedang tampil/antre beserta pemiliknya. */
+private class SnackbarSlot {
+    var job: Job? = null
+    var visuals: AppSnackbarVisuals? = null
 }

@@ -66,6 +66,8 @@ dependencies {
     implementation(libs.googleid)
 
     testImplementation(libs.junit)
+    // Tahap 4: menguji TransactionViewModel dengan coroutine & repository palsu
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

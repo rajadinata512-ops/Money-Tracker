@@ -4,6 +4,8 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.moneytracker.data.remote.GoogleSignInInvalidResponseException
 import com.example.moneytracker.data.remote.GoogleSignInNotConfiguredException
+import com.example.moneytracker.data.repository.SessionChangedException
+import com.example.moneytracker.domain.InvalidTransactionException
 import com.google.firebase.FirebaseException
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.FirebaseTooManyRequestsException
@@ -26,6 +28,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
  *
  * Tahap 3 menambahkan error "Masuk dengan Google" (Credential Manager) dan
  * beberapa kode Auth baru (akun dengan metode login lain, sesi kedaluwarsa).
+ * Tahap 4 menambahkan error validasi transaksi.
  */
 object FirebaseErrorMapper {
 
@@ -80,8 +83,10 @@ object FirebaseErrorMapper {
         "UNAUTHENTICATED" -> "Sesi login tidak valid. Silakan login ulang."
         "UNAVAILABLE" -> "Server Firestore tidak dapat dihubungi. Periksa koneksi internet Anda."
         "DEADLINE_EXCEEDED" -> "Server Firestore terlalu lama merespons. Coba lagi."
+        // NOT_FOUND paling sering berarti dokumen yang diubah sudah terhapus;
+        // kemungkinan kedua (jarang): database Cloud Firestore belum dibuat.
         "NOT_FOUND" ->
-            "Database Firestore tidak ditemukan. Pastikan Cloud Firestore sudah dibuat di Firebase Console."
+            "Data tidak ditemukan. Transaksi mungkin sudah dihapus, atau database Cloud Firestore belum dibuat."
         "FAILED_PRECONDITION" ->
             "Firestore menolak permintaan karena konfigurasi belum lengkap (mis. index atau database)."
         "RESOURCE_EXHAUSTED" -> "Kuota Firestore habis untuk sementara. Coba lagi nanti."
@@ -95,6 +100,9 @@ object FirebaseErrorMapper {
         // Urutan penting: kelas turunan diperiksa sebelum kelas induknya
         // (NoCredentialException sebelum GetCredentialException, dan
         // semua turunan Firebase sebelum FirebaseException).
+        // Tahap 4: pesan validasi transaksi sudah Bahasa Indonesia.
+        is InvalidTransactionException -> error.message ?: MSG_UNKNOWN
+        is SessionChangedException -> "Sesi login berubah sebelum perubahan disimpan. Silakan ulangi."
         is GoogleSignInNotConfiguredException -> MSG_GOOGLE_NOT_CONFIGURED
         is GoogleSignInInvalidResponseException -> MSG_GOOGLE_INVALID_RESPONSE
         is NoCredentialException -> MSG_GOOGLE_NO_ACCOUNT

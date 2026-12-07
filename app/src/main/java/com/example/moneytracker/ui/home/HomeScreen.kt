@@ -240,8 +240,20 @@ private fun DashboardContent(
         item(key = "balance") {
             BalanceCard(ready.summary, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
         }
-        // Tahap 6: kartu grafik ditambahkan sebagai item(key = "chart") di sini,
-        // memakai ready.summary & ready.monthlyGroups (tanpa mengubah logika database).
+        // Tahap 6: kartu "Ringkasan Keuangan" (grafik), dari state Ready yang SAMA
+        // dengan kartu saldo. Saat riwayat masih kosong kartu tidak ditampilkan:
+        // grafiknya hanya akan berisi "belum ada data", dan ajakan + kucing
+        // di bawah sudah menjelaskan keadaan itu.
+        if (ready.items.isNotEmpty()) {
+            item(key = "chart") {
+                SummaryChartCard(
+                    owner = ready.owner,
+                    summary = ready.summary,
+                    transactions = ready.items,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp),
+                )
+            }
+        }
         if (ready.isFromCache || ready.hasUnconfirmedChanges) {
             item(key = "sync") {
                 SyncStatusBanner(

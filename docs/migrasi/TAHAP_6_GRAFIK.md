@@ -39,7 +39,8 @@ Rules, database, gambar kucing, aset, dan tampilan riwayat kosong tidak berubah.
 | Area sentuh titik halaman 32 × 48dp | batas sentuh minimum Material 48dp (tinggi) |
 | Warna halaman 1 | Chart Income #7D9D9C, Chart Expense #E08E86 (prompt proyek) |
 | Warna halaman 2 | `_paletteFor`: coral, SlateBlue, DarkNavy 55%, GreyishBlue |
-| Titik halaman 6dp → 20dp | `_PageDotIndicator` |
+| Titik halaman: aktif 8dp SlateBlue, tidak aktif 6dp abu pudar, semua bulat | permintaan Balqis (7 Des 2026); Flutter `_PageDotIndicator` memakai garis 6dp → 20dp |
+| Transisi geser: halaman mengecil ke 90% dan memudar ke 35% | dipilih: cukup terasa tanpa membuat teks sulit dibaca saat digeser |
 | Mulai dari arah jam 3, searah jarum jam | bawaan fl_chart (`startDegreeOffset = 0`) |
 
 Contoh perhitungan (data asli akun utama dari Tahap 4):
@@ -84,15 +85,25 @@ berbeda dari Flutter dan sudah diperbaiki.
    Jika ada transaksi tetapi belum ada pengeluaran, halaman 2 menampilkan
    "Belum ada data pengeluaran…".
 5. **Animasi** (Flutter/fl_chart tanpa animasi di app lama): lihat bagian 5.
-6. Tiap halaman diberi subjudul, titik penanda bisa diketuk, dan semua
+6. **Transisi geser + titik bulat** (permintaan Balqis setelah melihat
+   Tahap 6 di HP): halaman yang digeser mengecil & memudar, dan penanda
+   halaman aktif berupa titik, bukan garis.
+7. Tiap halaman diberi subjudul, titik penanda bisa diketuk, dan semua
    bagian punya teks untuk TalkBack.
-7. Total melampaui batas `Long` → kartu menampilkan "…adalah perkiraan".
+8. Total melampaui batas `Long` → kartu menampilkan "…adalah perkiraan".
 
 ## 5. Animasi, sesi, responsif, aksesibilitas
 
 **Animasi** (`AnimatedDonut`, tanpa library tambahan):
-- Muncul pertama: cincin tumbuh 0° → 360°. Tanda "sudah muncul" disimpan
-  `rememberSaveable` di tingkat halaman → putar HP tidak mengulang.
+- Muncul pertama: cincin tumbuh 0° → 360° saat halamannya PERTAMA kali
+  dibuka (halaman 2: saat geseran lewat tengah). Tanda "sudah muncul"
+  disimpan `rememberSaveable` di tingkat halaman → putar HP atau geser
+  bolak-balik tidak mengulang.
+- Transisi geser: jarak halaman dari tengah (0 = pas di tengah, 1 = satu
+  halaman penuh) → skala `0,9 + 0,1 × (1 − jarak)` dan alfa
+  `0,35 + 0,65 × (1 − jarak)`. Contoh setengah geser (jarak 0,5): skala 0,95,
+  alfa 0,675. Dihitung di `graphicsLayer` (tahap gambar), jadi menggeser
+  tidak memicu recomposition.
 - Nominal berubah: tiap potongan bergerak halus ke proporsi baru. Kunci
   animasi = peta label → proporsi. Snapshot Firestore yang hanya mengubah
   metadata (mis. `hasPendingWrites`) menghasilkan peta yang SAMA → tidak ada
@@ -101,7 +112,8 @@ berbeda dari Flutter dan sudah diperbaiki.
 - Jumlah kategori berubah: kategori baru tumbuh dari 0, kategori hilang
   mengecil ke 0 lalu dibuang; nilai dinormalkan sehingga cincin selalu 360°.
 - "Skala durasi animator" = 0 (Opsi pengembang / setelan aksesibilitas
-  "Hapus animasi") → nilai langsung dipasang tanpa animasi.
+  "Hapus animasi") → nilai langsung dipasang tanpa animasi, dan halaman
+  digeser tanpa efek mengecil/memudar.
 
 **Sesi**: isi kartu dibungkus `key(owner)` (`SessionKey` dari state Ready).
 Logout / ganti akun / sesi baru → pager kembali ke halaman 1, semua `remember`
@@ -151,7 +163,7 @@ Belum ada test Compose (UI test butuh emulator/HP); bagian 5 diuji manual (G9–
 | G2 | Tambah Pemasukan Rp150.000 | Kartu tampil, donut tumbuh sekali; halaman 1: Pemasukan 100% Rp150.000, Pengeluaran 0% Rp0. Halaman 2: "Belum ada data pengeluaran…" |
 | G3 | Tambah Pengeluaran Rp50.000 (Makanan) | Halaman 1 bergerak halus ke 75% / 25%; halaman 2: Makanan 100% Rp50.000 |
 | G4 | Tambah pengeluaran Transportasi 40.000, Belanja 30.000, Hiburan 10.000, Tagihan 5.000 | Halaman 2: Makanan 37% · Transportasi 30% · Belanja 22% · Lainnya 11% (Rp15.000) |
-| G5 | Geser kiri-kanan, ketuk titik penanda | Pindah halaman; titik aktif melebar |
+| G5 | Geser kiri-kanan pelan-pelan, lalu ketuk titik penanda | Halaman yang digeser mengecil & memudar lalu kembali penuh; donut halaman 2 tumbuh saat pertama dibuka saja; titik aktif = titik bulat gelap (bukan garis) |
 | G6 | Edit / hapus transaksi | Potongan bergerak halus ke nilai baru; kategori yang hilang mengecil lalu hilang |
 | G7 | Putar HP saat di halaman 2 | Tetap di halaman 2; animasi muncul tidak diulang; layout landscape rapi |
 | G8 | (Akun data asli, HANYA LIHAT) | Halaman 1: Pemasukan 51% Rp1.122.000, Pengeluaran 49% Rp1.068.100; halaman 2: 3 kategori pengeluaran terbesar + Lainnya |

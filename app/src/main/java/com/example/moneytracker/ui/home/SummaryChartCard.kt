@@ -1,6 +1,7 @@
 package com.example.moneytracker.ui.home
 
 import android.provider.Settings
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateDpAsState
@@ -45,6 +46,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -68,6 +70,7 @@ import com.example.moneytracker.ui.theme.AppRadius
 import com.example.moneytracker.utils.RupiahFormatter
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlin.math.absoluteValue
 
 /** Ukuran donut maksimum (asal Flutter: `SizedBox(130, 130)`). */
 private val DONUT_MAX_SIZE = 130.dp
@@ -85,6 +88,17 @@ private val SECTION_GAP = 3.dp
 
 /** Di bawah lebar ini legend dipindah ke bawah donut (mis. HP 320dp / huruf besar). */
 private val STACK_BELOW_WIDTH = 280.dp
+
+/**
+ * Transisi saat digeser: halaman yang sedang keluar/masuk mengecil ke 90% dan
+ * memudar ke 35%, lalu kembali 100% saat pas di tengah.
+ */
+private const val PAGE_MIN_SCALE = 0.9f
+private const val PAGE_MIN_ALPHA = 0.35f
+
+/** Titik penanda halaman: aktif 8dp gelap, tidak aktif 6dp pudar (keduanya bulat). */
+private val DOT_ACTIVE = 8.dp
+private val DOT_INACTIVE = 6.dp
 
 /** Animasi: muncul pertama 700ms, perubahan nominal 450ms. */
 private const val REVEAL_MS = 700
@@ -183,6 +197,19 @@ private fun ChartCardContent(summary: FinancialSummary, transactions: List<Trans
             verticalAlignment = Alignment.Top,
             modifier = Modifier.fillMaxWidth(),
         ) { page ->
+            // Jarak halaman ini dari posisi tengah: 0 = pas di tengah, 1 = satu halaman penuh.
+            // Dibaca di graphicsLayer (tahap gambar), jadi menggeser tidak memicu recomposition.
+            val pageModifier = Modifier.graphicsLayer {
+                if (!animationsEnabled) return@graphicsLayer
+                val offset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                    .absoluteValue
+                    .coerceIn(0f, 1f)
+                val scale = lerp(PAGE_MIN_SCALE, 1f, 1f - offset)
+                scaleX = scale
+                scaleY = scale
+                alpha = lerp(PAGE_MIN_ALPHA, 1f, 1f - offset)
+            }
+            val isCurrent = pagerState.currentPage == page
             when (page) {
                 0 -> DonutPage(
                     title = PAGE_TITLES[0],
@@ -190,6 +217,8 @@ private fun ChartCardContent(summary: FinancialSummary, transactions: List<Trans
                     colors = INCOME_EXPENSE_COLORS,
                     emptyMessage = "Belum ada data transaksi untuk ditampilkan.",
                     animationsEnabled = animationsEnabled,
+                    isCurrentPage = isCurrent,
+                    modifier = pageModifier,
                 )
                 else -> DonutPage(
                     title = PAGE_TITLES[1],
@@ -197,6 +226,8 @@ private fun ChartCardContent(summary: FinancialSummary, transactions: List<Trans
                     colors = CATEGORY_COLORS,
                     emptyMessage = "Belum ada data pengeluaran untuk ditampilkan.",
                     animationsEnabled = animationsEnabled,
+                    isCurrentPage = isCurrent,
+                    modifier = pageModifier,
                 )
             }
         }
@@ -215,8 +246,10 @@ private fun DonutPage(
     colors: List<Color>,
     emptyMessage: String,
     animationsEnabled: Boolean,
+    isCurrentPage: Boolean,
+    modifier: Modifier = Modifier,
 ) {
-    Column(Modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth()) {
         Text(title, color = AppColors.DarkNavy.copy(alpha = 0.6f), fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
         if (data.isEmpty) {
@@ -241,13 +274,13 @@ private fun DonutPage(
             val donutSize = if (stacked) minOf(DONUT_MAX_SIZE, maxWidth) else minOf(DONUT_MAX_SIZE, maxWidth * 0.42f)
             if (stacked) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    AnimatedDonut(data.slices, colors, donutSize, animationsEnabled, description, revealed) { revealed = true }
+                    AnimatedDonut(data.slices, colors, donutSize, animationsEnabled, description, revealed, isCurrentPage) { revealed = true }
                     Spacer(Modifier.height(16.dp))
                     Legend(data.slices, colors, Modifier.fillMaxWidth())
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    AnimatedDonut(data.slices, colors, donutSize, animationsEnabled, description, revealed) { revealed = true }
+                    AnimatedDonut(data.slices, colors, donutSize, animationsEnabled, description, revealed, isCurrentPage) { revealed = true }
                     Spacer(Modifier.width(20.dp))
                     Legend(data.slices, colors, Modifier.weight(1f))
                 }
@@ -259,8 +292,9 @@ private fun DonutPage(
 /**
  * Donut beranimasi (Canvas + `Animatable`).
  *
- * - Muncul pertama: cincin "tumbuh" 0° -> 360° ([REVEAL_MS]). Tanda sudah
- *   muncul disimpan (`rememberSaveable`), jadi putar layar tidak mengulangnya.
+ * - Muncul pertama: cincin "tumbuh" 0° -> 360° ([REVEAL_MS]) saat halamannya
+ *   pertama kali dibuka. Tanda sudah muncul disimpan (`rememberSaveable`),
+ *   jadi putar layar / geser bolak-balik tidak mengulangnya.
  * - Perubahan nominal: tiap potongan bergerak halus ke proporsi barunya
  *   ([CHANGE_MS]). Kunci animasi = peta label -> proporsi; snapshot dengan
  *   nominal sama menghasilkan peta yang SAMA, jadi tidak ada animasi ulang
@@ -280,6 +314,7 @@ private fun AnimatedDonut(
     animationsEnabled: Boolean,
     description: String,
     revealed: Boolean,
+    isCurrentPage: Boolean,
     onRevealed: () -> Unit,
 ) {
     val targets = remember(slices) { slices.map { it.label }.zip(FinancialChart.fractions(slices)).toMap() }
@@ -295,7 +330,10 @@ private fun AnimatedDonut(
     val order = remember { mutableStateListOf<String>().apply { addAll(targets.keys) } }
 
     val reveal = remember { Animatable(if (revealed || !animationsEnabled) 1f else 0f) }
-    LaunchedEffect(Unit) {
+    // Halaman 2 sudah disiapkan sebelum terlihat; donutnya baru "tumbuh" saat
+    // halaman itu pertama kali dibuka (lewat tengah geseran), bukan di luar layar.
+    LaunchedEffect(isCurrentPage) {
+        if (!isCurrentPage) return@LaunchedEffect
         if (reveal.value < 1f) reveal.animateTo(1f, tween(REVEAL_MS))
         onRevealed()
     }
@@ -406,17 +444,22 @@ private fun LegendRow(slice: ChartSlice, color: Color) {
 }
 
 /**
- * Titik penanda halaman (padanan `_PageDotIndicator`): titik aktif melebar
- * 6dp -> 20dp. Titik tetap kecil secara visual, tetapi area sentuhnya
- * 32dp × 48dp per titik (tidak bertumpuk), dan TalkBack membacakan halaman
- * mana yang aktif.
+ * Titik penanda halaman. Semua penanda berbentuk titik bulat (permintaan
+ * Balqis, 7 Des 2026 — bukan garis melebar seperti `_PageDotIndicator`
+ * Flutter): aktif 8dp SlateBlue, tidak aktif 6dp abu pudar, berubah halus.
+ * Titik tetap kecil secara visual, tetapi area sentuhnya 32dp × 48dp per
+ * titik (tidak bertumpuk), dan TalkBack membacakan halaman mana yang aktif.
  */
 @Composable
 private fun PageIndicator(currentPage: Int, onSelect: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
         PAGE_TITLES.forEachIndexed { index, title ->
             val active = index == currentPage
-            val width by animateDpAsState(if (active) 20.dp else 6.dp, label = "indikator")
+            val dotSize by animateDpAsState(if (active) DOT_ACTIVE else DOT_INACTIVE, label = "ukuranTitik")
+            val dotColor by animateColorAsState(
+                if (active) AppColors.SlateBlue else AppColors.GreyishBlue.copy(alpha = 0.4f),
+                label = "warnaTitik",
+            )
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -430,15 +473,16 @@ private fun PageIndicator(currentPage: Int, onSelect: (Int) -> Unit) {
             ) {
                 Box(
                     Modifier
-                        .width(width)
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(if (active) AppColors.SlateBlue else AppColors.GreyishBlue.copy(alpha = 0.4f)),
+                        .size(dotSize)
+                        .background(dotColor, CircleShape),
                 )
             }
         }
     }
 }
+
+/** Nilai di antara [start] dan [stop]: fraction 0 -> start, 1 -> stop. */
+private fun lerp(start: Float, stop: Float, fraction: Float): Float = start + (stop - start) * fraction
 
 /** "37 persen"; porsi < 0,5% dibacakan "kurang dari 1 persen" (hasil pembulatan). */
 private fun spokenPercent(slice: ChartSlice): String =

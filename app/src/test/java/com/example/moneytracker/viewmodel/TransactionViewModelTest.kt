@@ -9,6 +9,7 @@ import com.example.moneytracker.data.model.TransactionSnapshot
 import com.example.moneytracker.data.model.TransactionType
 import com.example.moneytracker.data.repository.SessionSource
 import com.example.moneytracker.data.repository.TransactionStore
+import com.example.moneytracker.data.repository.WriteStatus
 import com.example.moneytracker.domain.FinancialSummary
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
@@ -447,10 +448,10 @@ class TransactionViewModelTest {
         // Membatalkan PENUNGGUAN tidak membatalkan penulisan: setelah A masuk lagi
         // (data belum termuat), penulisan itu masih dihitung.
         session.session.value = user("A", sessionId = 2)
-        assertEquals(PendingWriteStatus(1, isCertain = false), vm.pendingWrites.value)
+        assertEquals(PendingWriteStatus(1, isCertain = false, isLoaded = false), vm.pendingWrites.value)
 
         serverResult.complete(Unit)
-        assertEquals(PendingWriteStatus(0, isCertain = false), vm.pendingWrites.value)
+        assertEquals(PendingWriteStatus(0, isCertain = false, isLoaded = false), vm.pendingWrites.value)
         assertTrue(messages.isEmpty())
     }
 
@@ -564,7 +565,7 @@ class TransactionViewModelTest {
         val vm = newViewModel(FakeSession(user("A")), FakeStore())
 
         // Loading: belum ada snapshot, jadi tidak boleh dianggap "tidak ada pending".
-        assertEquals(PendingWriteStatus(0, isCertain = false), vm.pendingWrites.value)
+        assertEquals(PendingWriteStatus(0, isCertain = false, isLoaded = false), vm.pendingWrites.value)
         assertTrue(vm.pendingWrites.value.needsWarning)
     }
 
@@ -579,7 +580,7 @@ class TransactionViewModelTest {
 
         vm.addTransaction(key("A"), draft)
 
-        assertEquals(PendingWriteStatus(1, isCertain = false), vm.pendingWrites.value)
+        assertEquals(PendingWriteStatus(1, isCertain = false, isLoaded = false), vm.pendingWrites.value)
     }
 
     @Test
@@ -641,6 +642,215 @@ class TransactionViewModelTest {
 
         assertEquals(UiMessage(TransactionViewModel.MSG_SYNC_TIMEOUT, MessageKind.INFO), messages.single().message)
         assertFalse(vm.isSyncingPending.value)
+    }
+
+    // ----------------------------------------------------- form (Tahap 5)
+
+    @Test
+    fun formRequest_runningAndResult_comeFromOneSource() = runTest {
+        val serverResult = CompletableDeferred<Unit>()
+        val store = FakeStore().apply { addResult = { _, _ -> serverResult } }
+        val vm = newViewModel(FakeSession(user("A")), store)
+        val messages = messagesOf(vm)
+
+        val requestId = vm.addTransaction(key("A"), draft, fromForm = true)!!
+        assertEquals(FormRequestState.Running(key("A")), vm.formRequests.value[requestId])
+
+        serverResult.complete(Unit)
+
+        // Saat status menyimpan sudah lepas, hasilnya PASTI sudah tercatat.
+        assertFalse(vm.isSaving.value)
+        val finished = vm.formRequests.value[requestId] as FormRequestState.Finished
+        assertTrue(finished.succeeded)
+        assertEquals(WriteStatus.SYNCED, finished.status)
+        assertEquals(MessageKind.SUCCESS, messages.single().message.kind)
+    }
+
+    @Test
+    fun formRequest_pending_isDistinctFromConfirmed() = runTest {
+        val store = FakeStore().apply { addResult = { _, _ -> CompletableDeferred() } }
+        val vm = newViewModel(FakeSession(user("A")), store, writeTimeoutMs = 0)
+
+        val requestId = vm.addTransaction(key("A"), draft, fromForm = true)!!
+
+        val finished = vm.formRequests.value[requestId] as FormRequestState.Finished
+        assertTrue(finished.succeeded)
+        assertEquals(WriteStatus.PENDING_SYNC, finished.status)
+    }
+
+    @Test
+    fun formRequest_error_goesToFormNotSnackbar_andCanBeConsumed() = runTest {
+        val store = FakeStore().apply { addResult = { _, _ -> rejected() } }
+        val vm = newViewModel(FakeSession(user("A")), store)
+        val messages = messagesOf(vm)
+
+        val requestId = vm.addTransaction(key("A"), draft, fromForm = true)!!
+
+        val finished = vm.formRequests.value[requestId] as FormRequestState.Finished
+        assertFalse(finished.succeeded)
+        assertTrue(messages.isEmpty())
+        vm.consumeFormRequest(requestId)
+        assertEquals(null, vm.formRequests.value[requestId])
+    }
+
+    @Test
+    fun formRequests_ofOldSession_areCleared() = runTest {
+        val session = FakeSession(user("A", sessionId = 1))
+        val store = FakeStore().apply { deleteResult = { _, _ -> CompletableDeferred() } }
+        val vm = newViewModel(session, store)
+        val requestId = vm.deleteTransaction(key("A", 1), "x", fromForm = true)!!
+        assertTrue(requestId in vm.formRequests.value)
+
+        session.session.value = user("A", sessionId = 2)
+
+        assertFalse(requestId in vm.formRequests.value)
+    }
+
+    /**
+     * Skenario rotasi / listener Loading pada sesi yang SAMA: hasil permintaan
+     * tetap tersimpan sampai form mengambilnya (consumeFormRequest).
+     */
+    @Test
+    fun formRequest_survivesReloadOfSameSession_untilConsumed() = runTest {
+        val serverResult = CompletableDeferred<Unit>()
+        val store = FakeStore().apply { deleteResult = { _, _ -> serverResult } }
+        val vm = newViewModel(FakeSession(user("A")), store)
+        store.stream("A").tryEmit(snapshot("A"))
+        val requestId = vm.deleteTransaction(key("A"), "d1", fromForm = true)!!
+
+        vm.retryLoading() // listener dipasang ulang -> Loading untuk sesi yang sama
+        serverResult.complete(Unit)
+
+        assertTrue(vm.formRequests.value[requestId] is FormRequestState.Finished)
+        vm.consumeFormRequest(requestId)
+        assertEquals(null, vm.formRequests.value[requestId])
+    }
+
+    @Test
+    fun formSubmit_rejectedWhenStale_returnsNull() = runTest {
+        val vm = newViewModel(FakeSession(user("B")), FakeStore())
+        assertEquals(null, vm.updateTransaction(key("A"), "x", draft, fromForm = true))
+    }
+
+    @Test
+    fun doubleSubmit_secondIsRejected_noSecondWrite() = runTest {
+        val store = FakeStore().apply { addResult = { _, _ -> CompletableDeferred() } }
+        val vm = newViewModel(FakeSession(user("A")), store)
+        val reserved = vm.reserveTransactionId(key("A"))!!
+
+        val first = vm.addTransaction(key("A"), draft, fromForm = true, transactionId = reserved)
+        val second = vm.addTransaction(key("A"), draft, fromForm = true, transactionId = reserved)
+
+        assertTrue(first != null)
+        assertEquals(null, second)
+        assertEquals(listOf(reserved), store.addCalls)
+    }
+
+    @Test
+    fun formRetry_reusesReservedId_noDuplicate() = runTest {
+        var rejectFirst = true
+        val store = FakeStore().apply {
+            addResult = { _, _ ->
+                if (rejectFirst) {
+                    rejectFirst = false
+                    rejected()
+                } else {
+                    CompletableDeferred(Unit)
+                }
+            }
+        }
+        val vm = newViewModel(FakeSession(user("A")), store)
+        val reserved = vm.reserveTransactionId(key("A"))!!
+
+        vm.addTransaction(key("A"), draft, fromForm = true, transactionId = reserved)
+        vm.addTransaction(key("A"), draft, fromForm = true, transactionId = reserved)
+
+        assertEquals(listOf(reserved, reserved), store.addCalls)
+        // Form baru = tindakan baru = ID baru.
+        assertTrue(vm.reserveTransactionId(key("A")) != reserved)
+    }
+
+    @Test
+    fun requestIds_fromRecreatedViewModel_neverMatchOldOnes() = runTest {
+        // Meniru proses aplikasi dipulihkan: ViewModel baru, token mulai dari awal lagi.
+        val oldVm = newViewModel(FakeSession(user("A")), FakeStore())
+        val oldId = oldVm.addTransaction(key("A"), draft, fromForm = true)!!
+        val newVm = newViewModel(FakeSession(user("A")), FakeStore())
+        val newId = newVm.addTransaction(key("A"), draft, fromForm = true)!!
+
+        assertTrue(oldId != newId)
+        assertEquals("ID lama tidak dikenal = hasil tidak diketahui", null, newVm.formRequests.value[oldId])
+    }
+
+    @Test
+    fun deleteFromHistory_whileBusy_isRejectedWithMessage() = runTest {
+        val store = FakeStore().apply { addResult = { _, _ -> CompletableDeferred() } }
+        val vm = newViewModel(FakeSession(user("A")), store)
+        val messages = messagesOf(vm)
+        vm.addTransaction(key("A"), draft)
+        assertTrue(vm.isSaving.value)
+
+        val started = vm.deleteTransaction(key("A"), "d1")
+
+        assertEquals(null, started)
+        assertTrue(store.deleteCalls.isEmpty())
+        assertEquals(UiMessage(TransactionViewModel.MSG_BUSY, MessageKind.INFO), messages.single().message)
+    }
+
+    // ------------------------------------- status sinkron & refresh (Tahap 5)
+
+    @Test
+    fun metadataPending_withZeroCount_isNotTreatedAsSynced() = runTest {
+        val store = FakeStore()
+        val vm = newViewModel(FakeSession(user("A")), store)
+
+        // Tidak ada transaksi yang ditandai, tetapi snapshot masih hasPendingWrites
+        // (mis. hapus dari sebelum aplikasi dibuka ulang).
+        store.stream("A").tryEmit(snapshot("A").copy(hasPendingWrites = true))
+
+        val ready = vm.ready()
+        assertEquals(0, ready.pendingCount)
+        assertTrue(ready.hasUncountedPendingWrites)
+        assertTrue(ready.hasUnconfirmedChanges)
+        assertEquals(PendingWriteStatus(0, isCertain = false, isLoaded = true), vm.pendingWrites.value)
+        assertTrue(vm.pendingWrites.value.needsWarning)
+    }
+
+    @Test
+    fun refresh_reattachesListenerOnce_keepsContent_andFinishesOnNewData() = runTest {
+        val store = FakeStore()
+        val vm = newViewModel(FakeSession(user("A")), store)
+        store.stream("A").tryEmit(snapshot("A", tx("1", 10_000, TransactionType.INCOME)))
+        val before = vm.ready()
+
+        // Tanpa replay baru, listener baru belum mengirim data: konten lama tetap tampil.
+        store.stream("A").resetReplayCache()
+        vm.refresh()
+
+        assertTrue(vm.isRefreshing.value)
+        assertEquals(before, vm.listState.value)
+        assertEquals(listOf("A", "A"), store.observeCalls)
+        assertEquals("tidak ada listener ganda", 1, store.activeListeners["A"])
+
+        store.stream("A").tryEmit(snapshot("A", tx("1", 10_000, TransactionType.INCOME), tx("2", 5_000, TransactionType.EXPENSE)))
+        assertFalse(vm.isRefreshing.value)
+        assertEquals(2, vm.ready().items.size)
+    }
+
+    @Test
+    fun refresh_endsWhenSessionChanges() = runTest {
+        val session = FakeSession(user("A"))
+        val store = FakeStore()
+        val vm = newViewModel(session, store)
+        store.stream("A").tryEmit(snapshot("A"))
+        store.stream("A").resetReplayCache()
+        vm.refresh()
+        assertTrue(vm.isRefreshing.value)
+
+        session.session.value = user("B", sessionId = 2)
+
+        assertFalse(vm.isRefreshing.value)
+        assertEquals(TransactionListState.Loading(key("B", 2)), vm.listState.value)
     }
 
     // ------------------------------------------------- listener & ringkasan

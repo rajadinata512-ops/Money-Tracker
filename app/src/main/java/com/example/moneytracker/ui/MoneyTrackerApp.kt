@@ -34,7 +34,7 @@ import com.example.moneytracker.ui.auth.LoginScreen
 import com.example.moneytracker.ui.components.AppSnackbarHost
 import com.example.moneytracker.ui.components.AppSnackbarVisuals
 import com.example.moneytracker.ui.diagnostics.TransactionDiagnostics
-import com.example.moneytracker.ui.home.HomePlaceholderScreen
+import com.example.moneytracker.ui.home.HomeScreen
 import com.example.moneytracker.ui.theme.AppColors
 import com.example.moneytracker.viewmodel.AuthState
 import com.example.moneytracker.viewmodel.AuthUiState
@@ -53,8 +53,9 @@ import kotlinx.coroutines.launch
  * Navigasi ditentukan oleh [AuthState] (tanpa Navigation Compose):
  * - Loading   -> layar spinner (tidak ada "kedip" halaman Login, bug B03).
  * - LoggedOut -> LoginScreen (lengkap dengan tombol Tamu).
- * - LoggedIn  -> HomePlaceholderScreen; pengguna TAMU bisa membuka
+ * - LoggedIn  -> HomeScreen (dashboard Tahap 5); pengguna TAMU bisa membuka
  *                LoginScreen di atasnya (tombol kembali / Back menutupnya).
+ *                Info akun & Keluar ada di lembar Akun (ikon profil).
  *
  * Semua Snackbar dan dialog autentikasi dipasang di sini supaya tetap
  * tampil walau layar di bawahnya berganti.
@@ -169,7 +170,8 @@ fun MoneyTrackerApp(
 /**
  * Isi saat sudah login. `null` = halaman login untuk tamu tertutup;
  * `false` = terbuka mode Masuk; `true` = terbuka mode Daftar.
- * Di-key dengan UID supaya otomatis tertutup jika akun berganti.
+ * Di-key dengan SESI (UID + nomor sesi) supaya otomatis tertutup jika akun
+ * berganti atau keluar lalu masuk lagi.
  */
 @Composable
 private fun LoggedInContent(
@@ -181,7 +183,7 @@ private fun LoggedInContent(
     isSyncingPending: Boolean,
     onGoogleClick: () -> Unit,
 ) {
-    var guestLoginMode by rememberSaveable(user.uid) { mutableStateOf<Boolean?>(null) }
+    var guestLoginMode by rememberSaveable(user.sessionKey) { mutableStateOf<Boolean?>(null) }
     val registerMode = guestLoginMode
     // Halaman login hanya untuk tamu. Begitu akun tamu berhasil di-upgrade
     // (isAnonymous = false), kondisi ini false dan dashboard tampil lagi.
@@ -201,17 +203,17 @@ private fun LoggedInContent(
             onBack = { guestLoginMode = null },
         )
     } else {
-        HomePlaceholderScreen(
+        HomeScreen(
             user = user,
+            viewModel = transactionViewModel,
             isLoggingOut = uiState.busy == BusyAction.LOGOUT,
             isBusy = uiState.busy != null,
+            pendingWrites = pendingWrites,
+            isSyncingPending = isSyncingPending,
             onRegisterClick = { guestLoginMode = true },
             onLoginClick = { guestLoginMode = false },
             onLogoutConfirmed = viewModel::signOut,
-            pendingWrites = pendingWrites,
-            isSyncingPending = isSyncingPending,
-            onSyncPending = transactionViewModel::syncPendingWrites,
-            extraContent = {
+            accountExtraContent = {
                 // Diagnostik transaksi: isi nyata hanya di build debug
                 // (app/src/debug); di build release fungsi ini kosong.
                 // expectedSession = sesi (UID + nomor sesi) yang ditampilkan layar ini.

@@ -10,6 +10,12 @@ fun pendingWarningText(status: PendingWriteStatus, isGuest: Boolean): String {
     val situation = when {
         status.isCertain ->
             "Ada ${status.count} perubahan transaksi yang BELUM terkirim ke server."
+        // Data sudah termuat, tetapi metadata Firestore masih menandai
+        // perubahan tertunda yang tidak bisa dihitung satu per satu.
+        status.isLoaded ->
+            "Ada perubahan transaksi yang BELUM terkirim ke server (" +
+                (if (status.count > 0) "setidaknya ${status.count}; " else "") +
+                "jumlah pastinya tidak diketahui, mis. hapus dari sebelum aplikasi dibuka ulang)."
         status.count > 0 ->
             "Ada setidaknya ${status.count} perubahan transaksi yang BELUM terkirim ke server " +
                 "(data akun belum selesai dimuat, jadi jumlah pastinya belum diketahui)."

@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    Ikon aplikasi: maskot kucing memegang uang (gambar yang dulu dipakai
+    di riwayat kosong). Latar = warna OffWhite palet (#DDE6ED).
+    Lapisan monochrome (ikon bertema Android 13+) sengaja tidak dipakai:
+    gambar berwarna tidak cocok dijadikan siluet satu warna, jadi launcher
+    menampilkan ikon berwarna ini.
+-->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@drawable/ic_launcher_background" />
-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
-    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_cat_foreground" />
 </adaptive-icon>

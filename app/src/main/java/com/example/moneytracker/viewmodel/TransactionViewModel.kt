@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -99,6 +100,17 @@ sealed interface TransactionListState {
          */
         val pendingCount: Int
             get() = (items.asSequence().filter { it.hasPendingWrites }.map { it.id } + unconfirmedIds).toSet().size
+
+        /**
+         * Tahap 5 (final fix): metadata snapshot `hasPendingWrites` bisa `true`
+         * walaupun tidak ada transaksi yang terhitung, mis. hapus dari sebelum
+         * aplikasi dibuka ulang, atau perubahan pada dokumen yang dilewati.
+         * Dalam keadaan itu data TIDAK boleh dianggap sudah tersinkron.
+         */
+        val hasUncountedPendingWrites: Boolean get() = hasPendingWrites && pendingCount == 0
+
+        /** Ada perubahan yang belum dikonfirmasi server (terhitung atau tidak). */
+        val hasUnconfirmedChanges: Boolean get() = pendingCount > 0 || hasPendingWrites
     }
 
     /** Gagal memuat (dibedakan dari daftar kosong — bug B12). */
@@ -123,10 +135,12 @@ sealed interface TransactionListState {
  * dan pindah akun.
  *
  * @property count jumlah yang DIKETAHUI.
- * @property isCertain `false` jika data akun belum termuat (Loading/Error):
- *   jumlah sebenarnya tidak diketahui, jadi TIDAK boleh dianggap nol.
+ * @property isCertain `false` jika jumlah sebenarnya tidak diketahui, jadi
+ *   TIDAK boleh dianggap nol: data akun belum termuat (Loading/Error), atau
+ *   metadata Firestore masih menandai perubahan tertunda yang tidak terhitung.
+ * @property isLoaded `false` jika data akun belum termuat (Loading/Error).
  */
-data class PendingWriteStatus(val count: Int, val isCertain: Boolean) {
+data class PendingWriteStatus(val count: Int, val isCertain: Boolean, val isLoaded: Boolean = true) {
     /** `true` jika perlu peringatan: ada perubahan tertunda ATAU statusnya belum diketahui. */
     val needsWarning: Boolean get() = count > 0 || !isCertain
 
@@ -149,6 +163,39 @@ data class PendingAdd(val owner: SessionKey, val transactionId: String, val draf
  *   masuk lagi). Tidak pernah ditampilkan ke UID lain.
  */
 data class TransactionMessage(val ownerUid: String?, val sessionId: Long?, val message: UiMessage)
+
+/**
+ * Tahap 5: status SATU permintaan dari form (tambah/ubah/hapus), disimpan di
+ * satu peta [TransactionViewModel.formRequests] dengan kunci ID permintaan.
+ *
+ * Satu sumber ini menggantikan pasangan `formResult` + `isSaving` (final fix):
+ * status "berjalan" dan hasilnya ada di tempat yang sama dan berubah dalam
+ * satu langkah, jadi form tidak bisa melihat "sudah tidak menyimpan" sebelum
+ * hasilnya tersedia.
+ */
+sealed interface FormRequestState {
+    /** Sesi yang mengirim permintaan. */
+    val owner: SessionKey
+
+    /** Sudah dikirim, hasil belum ada. */
+    data class Running(override val owner: SessionKey) : FormRequestState
+
+    /**
+     * Selesai. [errorMessage] `null` = berhasil; [status] membedakan
+     * dikonfirmasi server ([WriteStatus.SYNCED]) dan tersimpan di HP
+     * menunggu server ([WriteStatus.PENDING_SYNC]).
+     */
+    data class Finished(
+        override val owner: SessionKey,
+        val status: WriteStatus?,
+        val errorMessage: String?,
+    ) : FormRequestState {
+        val succeeded: Boolean get() = errorMessage == null
+    }
+}
+
+/** Hasil blok tulis: pesan Snackbar + status penulisan (untuk form). */
+private data class WriteOutcome(val message: UiMessage, val status: WriteStatus? = null)
 
 /** Operasi tulis yang sedang berjalan (untuk status "menyimpan"). [token] unik per operasi. */
 private data class ActiveWrite(val token: Long, val owner: SessionKey)
@@ -215,8 +262,19 @@ class TransactionViewModel(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, sessionSource.session.value?.sessionKey)
 
-    /** Dinaikkan oleh [retryLoading] untuk memasang ulang listener. */
+    /** Dinaikkan oleh [retryLoading] / [refresh] untuk memasang ulang listener. */
     private val reloadCounter = MutableStateFlow(0)
+
+    /**
+     * Sesi yang sedang di-refresh (tarik ke bawah). Selama listener baru belum
+     * mengirim data, data lama sesi ini TETAP tampil (tidak kembali ke Loading).
+     */
+    @Volatile private var refreshingSession: SessionKey? = null
+    private var refreshTimeoutJob: Job? = null
+    private val _isRefreshing = MutableStateFlow(false)
+
+    /** `true` selama refresh (tarik ke bawah) menunggu data dari listener baru. */
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     private var nextOperationId = 0L
     private val trackedWrites = MutableStateFlow<Map<Long, TrackedWrite>>(emptyMap())
@@ -262,6 +320,18 @@ class TransactionViewModel(
     private val _isSyncingPending = MutableStateFlow(false)
     val isSyncingPending: StateFlow<Boolean> = _isSyncingPending.asStateFlow()
 
+    /** Pembeda instance ViewModel: ID permintaan dari proses lama tidak pernah cocok. */
+    private val instanceId: String = java.util.UUID.randomUUID().toString().take(8)
+
+    private val _formRequests = MutableStateFlow<Map<String, FormRequestState>>(emptyMap())
+
+    /**
+     * Status permintaan form per ID. Form mencocokkan ID-nya DAN sesinya.
+     * ID yang tidak ada di sini = hasilnya tidak diketahui (mis. proses
+     * aplikasi sempat dimatikan); form tidak menyimpan ulang otomatis.
+     */
+    val formRequests: StateFlow<Map<String, FormRequestState>> = _formRequests.asStateFlow()
+
     private val _messages = Channel<TransactionMessage>(Channel.BUFFERED)
 
     /** Hanya pesan milik sesi yang aktif SAAT pesan diambil yang diteruskan. */
@@ -279,17 +349,73 @@ class TransactionViewModel(
         reloadCounter.value++
     }
 
-    /** Tambah transaksi BARU (tindakan pengguna). Selalu memakai ID baru. */
-    fun addTransaction(owner: SessionKey, draft: TransactionDraft) {
-        if (!acceptsActionFrom(owner)) return
-        if (activeWrite.value != null) return
-        val transactionId = try {
+    /**
+     * Tarik-untuk-refresh (Tahap 5 final fix): memasang ulang listener
+     * Firestore untuk sesi aktif TANPA menghapus data yang sedang tampil.
+     * `flatMapLatest` melepas listener lama sebelum memasang yang baru, jadi
+     * tidak pernah ada listener ganda. Selesai saat listener baru mengirim
+     * data / error, atau paling lama [REFRESH_TIMEOUT_MS].
+     */
+    fun refresh() {
+        val session = activeSession.value ?: return
+        if (_isRefreshing.value) return
+        refreshingSession = session
+        _isRefreshing.value = true
+        refreshTimeoutJob?.cancel()
+        refreshTimeoutJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(REFRESH_TIMEOUT_MS)
+            finishRefresh()
+        }
+        reloadCounter.value++
+    }
+
+    /** Menandai permintaan form sudah ditangani form (hapus dari peta). */
+    fun consumeFormRequest(requestId: String) {
+        _formRequests.update { it - requestId }
+    }
+
+    /**
+     * Membuat ID dokumen untuk form TAMBAH. Form menyimpannya dan memakainya
+     * untuk SETIAP percobaan simpan dari form yang sama, sehingga timeout,
+     * putar layar, pemulihan proses, atau simpan ulang tidak membuat
+     * transaksi ganda (`set()` ke ID yang sama = menimpa).
+     *
+     * @return `null` jika sesi tidak cocok / ID gagal dibuat.
+     */
+    fun reserveTransactionId(owner: SessionKey): String? {
+        if (!acceptsActionFrom(owner)) return null
+        return try {
             store.newTransactionId(owner.uid)
         } catch (e: Exception) {
             post(owner, UiMessage(FirebaseErrorMapper.fromThrowable(e), MessageKind.ERROR))
-            return
+            null
         }
-        submitAdd(PendingAdd(owner, transactionId, draft))
+    }
+
+    /**
+     * Tambah transaksi.
+     *
+     * @param fromForm `true` jika dikirim dari form (Tahap 5): status & hasilnya
+     *   dilaporkan lewat [formRequests] (error tidak dikirim ke Snackbar).
+     * @param transactionId ID dari [reserveTransactionId] (form). `null` = ID
+     *   baru (tombol uji di diagnostik).
+     * @return ID permintaan untuk dicocokkan dengan [formRequests], atau `null`
+     *   jika aksi tidak dijalankan (sesi berganti / operasi lain berjalan).
+     */
+    fun addTransaction(
+        owner: SessionKey,
+        draft: TransactionDraft,
+        fromForm: Boolean = false,
+        transactionId: String? = null,
+    ): String? {
+        if (!canStartWrite(owner, fromForm)) return null
+        val id = transactionId ?: try {
+            store.newTransactionId(owner.uid)
+        } catch (e: Exception) {
+            post(owner, UiMessage(FirebaseErrorMapper.fromThrowable(e), MessageKind.ERROR))
+            return null
+        }
+        return submitAdd(PendingAdd(owner, id, draft), fromForm)
     }
 
     /** Ulangi operasi tambah terakhir yang gagal, dengan ID yang SAMA (tanpa duplikat). */
@@ -303,20 +429,27 @@ class TransactionViewModel(
         submitAdd(operation)
     }
 
-    fun updateTransaction(owner: SessionKey, transactionId: String, draft: TransactionDraft) =
-        launchWrite(owner) { session ->
-            val status = performWrite(session, WriteOperation.UPDATE, transactionId) {
-                store.submitUpdate(session.uid, transactionId, draft)
-            }
-            statusMessage(status, "Transaksi diperbarui.")
+    /** @see addTransaction untuk arti [fromForm] dan nilai kembali. */
+    fun updateTransaction(
+        owner: SessionKey,
+        transactionId: String,
+        draft: TransactionDraft,
+        fromForm: Boolean = false,
+    ): String? = launchWrite(owner, fromForm) { session ->
+        val status = performWrite(session, WriteOperation.UPDATE, transactionId) {
+            store.submitUpdate(session.uid, transactionId, draft)
         }
-
-    fun deleteTransaction(owner: SessionKey, transactionId: String) = launchWrite(owner) { session ->
-        val status = performWrite(session, WriteOperation.DELETE, transactionId) {
-            store.submitDelete(session.uid, transactionId)
-        }
-        statusMessage(status, "Transaksi dihapus.")
+        WriteOutcome(statusMessage(status, "Transaksi diperbarui."), status)
     }
+
+    /** @see addTransaction untuk arti [fromForm] dan nilai kembali. */
+    fun deleteTransaction(owner: SessionKey, transactionId: String, fromForm: Boolean = false): String? =
+        launchWrite(owner, fromForm) { session ->
+            val status = performWrite(session, WriteOperation.DELETE, transactionId) {
+                store.submitDelete(session.uid, transactionId)
+            }
+            WriteOutcome(statusMessage(status, "Transaksi dihapus."), status)
+        }
 
     /**
      * Hapus beberapa transaksi (pembersih data uji di halaman diagnostik).
@@ -344,7 +477,7 @@ class TransactionViewModel(
                     failed++
                 }
             }
-            deleteManyMessage(transactionIds.size, synced, pending, failed)
+            WriteOutcome(deleteManyMessage(transactionIds.size, synced, pending, failed))
         }
     }
 
@@ -385,25 +518,26 @@ class TransactionViewModel(
         }
     }
 
-    private fun submitAdd(operation: PendingAdd) = launchWrite(operation.owner) { session ->
-        if (session != operation.owner) throw SessionChangedException()
-        try {
-            val status = performWrite(session, WriteOperation.ADD, operation.transactionId) {
-                store.submitAdd(session.uid, operation.transactionId, operation.draft)
+    private fun submitAdd(operation: PendingAdd, fromForm: Boolean = false): String? =
+        launchWrite(operation.owner, fromForm) { session ->
+            if (session != operation.owner) throw SessionChangedException()
+            try {
+                val status = performWrite(session, WriteOperation.ADD, operation.transactionId) {
+                    store.submitAdd(session.uid, operation.transactionId, operation.draft)
+                }
+                retryableAdd.value = null
+                WriteOutcome(statusMessage(status, "Transaksi ditambahkan."), status)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: InvalidTransactionException) {
+                // Data tidak valid: mengulang dengan data yang sama tidak ada gunanya.
+                retryableAdd.value = null
+                throw e
+            } catch (e: Exception) {
+                retryableAdd.value = operation
+                throw e
             }
-            retryableAdd.value = null
-            statusMessage(status, "Transaksi ditambahkan.")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: InvalidTransactionException) {
-            // Data tidak valid: mengulang dengan data yang sama tidak ada gunanya.
-            retryableAdd.value = null
-            throw e
-        } catch (e: Exception) {
-            retryableAdd.value = operation
-            throw e
         }
-    }
 
     /**
      * Menyerahkan satu penulisan ke Firestore lalu menunggu hasil server
@@ -501,26 +635,70 @@ class TransactionViewModel(
      * Menjalankan satu operasi tulis yang terikat ke sesi [owner] dan token
      * unik. Pesan hasil hanya dikirim jika sesi itu masih aktif.
      */
-    private fun launchWrite(owner: SessionKey, block: suspend (session: SessionKey) -> UiMessage) {
-        if (!acceptsActionFrom(owner)) return
-        if (activeWrite.value != null) return
+    private fun launchWrite(
+        owner: SessionKey,
+        fromForm: Boolean = false,
+        block: suspend (session: SessionKey) -> WriteOutcome,
+    ): String? {
+        if (!canStartWrite(owner, fromForm)) return null
         val token = ++nextWriteToken
+        val requestId = "$instanceId-$token"
         activeWrite.value = ActiveWrite(token, owner)
+        // Status "berjalan" dicatat SEBELUM ID dikembalikan ke form.
+        if (fromForm) _formRequests.update { it + (requestId to FormRequestState.Running(owner)) }
         writeJob = viewModelScope.launch {
             try {
-                val message = block(owner)
-                if (activeSession.value == owner) post(owner, message)
+                val outcome = block(owner)
+                if (activeSession.value == owner) {
+                    if (fromForm) finishFormRequest(requestId, owner, outcome.status, errorMessage = null)
+                    post(owner, outcome.message)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (activeSession.value == owner) {
-                    post(owner, UiMessage(FirebaseErrorMapper.fromThrowable(e), MessageKind.ERROR))
+                    val text = FirebaseErrorMapper.fromThrowable(e)
+                    if (fromForm) {
+                        finishFormRequest(requestId, owner, status = null, errorMessage = text)
+                    } else {
+                        post(owner, UiMessage(text, MessageKind.ERROR))
+                    }
                 }
             } finally {
                 // Hanya melepas status milik operasi INI (token sama).
                 activeWrite.update { current -> if (current?.token == token) null else current }
             }
         }
+        return requestId
+    }
+
+    /**
+     * Pemeriksaan sebelum memulai operasi tulis: sesi harus cocok dan tidak
+     * ada operasi lain yang berjalan. Penolakan karena sibuk diberitahukan
+     * (Snackbar untuk aksi di luar form; form menampilkan pesannya sendiri),
+     * jadi aksi tidak pernah diabaikan diam-diam.
+     */
+    private fun canStartWrite(owner: SessionKey, fromForm: Boolean): Boolean {
+        if (!acceptsActionFrom(owner)) return false
+        if (activeWrite.value != null) {
+            if (!fromForm) post(owner, UiMessage(MSG_BUSY, MessageKind.INFO))
+            return false
+        }
+        return true
+    }
+
+    private fun finishFormRequest(requestId: String, owner: SessionKey, status: WriteStatus?, errorMessage: String?) {
+        _formRequests.update { requests ->
+            // Hanya permintaan yang masih tercatat (belum dibersihkan karena sesi berganti).
+            if (requestId in requests) requests + (requestId to FormRequestState.Finished(owner, status, errorMessage)) else requests
+        }
+    }
+
+    private fun finishRefresh() {
+        refreshTimeoutJob?.cancel()
+        refreshTimeoutJob = null
+        refreshingSession = null
+        _isRefreshing.value = false
     }
 
     private fun onActiveSessionChanged(session: SessionKey?) {
@@ -534,6 +712,9 @@ class TransactionViewModel(
             activeWrite.value = null
         }
         if (retryableAdd.value?.owner != session) retryableAdd.value = null
+        // Permintaan form milik sesi lain tidak berlaku lagi.
+        _formRequests.update { requests -> requests.filterValues { it.owner == session } }
+        if (refreshingSession != null && refreshingSession != session) finishRefresh()
     }
 
     private fun post(owner: SessionKey, message: UiMessage) {
@@ -554,8 +735,12 @@ class TransactionViewModel(
                     monthlyGroups = TransactionGrouping.groupByMonth(snapshot.items, zoneId),
                 )
             }
-            .onStart { emit(TransactionListState.Loading(session)) }
+            .onStart {
+                // Saat refresh, data lama sesi ini tetap tampil sampai data baru datang.
+                if (refreshingSession != session) emit(TransactionListState.Loading(session))
+            }
             .catch { error -> emit(TransactionListState.Error(session, FirebaseErrorMapper.fromThrowable(error))) }
+            .onEach { if (refreshingSession == session) finishRefresh() }
     }
 
     private fun initialStateFor(session: SessionKey?): TransactionListState =
@@ -583,12 +768,18 @@ class TransactionViewModel(
     private fun pendingStatusFor(state: TransactionListState, writes: Map<Long, TrackedWrite>): PendingWriteStatus =
         when (state) {
             TransactionListState.NoUser -> PendingWriteStatus.NONE
-            is TransactionListState.Ready -> PendingWriteStatus(state.pendingCount, isCertain = true)
+            // Metadata masih menandai perubahan tertunda yang tidak terhitung:
+            // jumlahnya TIDAK PASTI (bukan nol).
+            is TransactionListState.Ready -> PendingWriteStatus(
+                count = state.pendingCount,
+                isCertain = !state.hasUncountedPendingWrites,
+            )
             // Loading / Error: snapshot belum ada, jadi yang diketahui hanya
             // operasi yang dilacak aplikasi. Statusnya TIDAK PASTI.
             is TransactionListState.Loading, is TransactionListState.Error -> PendingWriteStatus(
                 count = writes.values.asSequence().filter { it.owner.uid == state.ownerUid }.map { it.transactionId }.toSet().size,
                 isCertain = false,
+                isLoaded = false,
             )
         }
 
@@ -642,6 +833,10 @@ class TransactionViewModel(
          */
         const val MSG_SYNC_NOTHING = "Tidak ada lagi perubahan yang menunggu server."
         const val MSG_NOT_READY = "Sesi login belum siap. Coba lagi sesaat lagi."
+        const val MSG_BUSY = "Masih memproses perubahan lain. Coba lagi sesaat lagi."
+
+        /** Batas tunggu tarik-untuk-refresh; sama dengan batas tunggu penulisan. */
+        const val REFRESH_TIMEOUT_MS = 10_000L
         const val MSG_STALE_ACTION = "Akun sudah berganti. Aksi dari tampilan sebelumnya dibatalkan."
 
         /**

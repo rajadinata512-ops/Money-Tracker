@@ -6,11 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -29,11 +27,13 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,59 +44,54 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.moneytracker.data.model.SessionUser
 import com.example.moneytracker.ui.components.PendingWritesWarning
 import com.example.moneytracker.ui.theme.AppColors
 import com.example.moneytracker.ui.theme.AppRadius
-import com.example.moneytracker.ui.theme.MoneyTrackerTheme
 import com.example.moneytracker.viewmodel.PendingWriteStatus
 
 /**
- * SEMENTARA (Tahap 3): pengganti dashboard untuk menguji autentikasi.
- * Tahap 4 menambahkan slot [extraContent] untuk bagian uji transaksi.
- * Diganti dashboard asli di Tahap 5; info akun dipindah ke bottom sheet
- * profil di Tahap 8.
+ * Lembar "Akun" yang dibuka dari ikon profil di dashboard (padanan
+ * `ProfileSheet` Flutter). Isinya dipindah dari layar sementara Tahap 3–4
+ * (`HomePlaceholderScreen`, sudah dihapus): status akun, tombol Daftar/Masuk
+ * untuk tamu, Keluar dengan konfirmasi + peringatan perubahan tertunda.
+ * Tampilan profil lengkap dirapikan di Tahap 8.
  *
- * Menampilkan: status akun (Tamu / email / nama Google), metode login,
- * UID yang dipendekkan, tombol Daftar/Masuk untuk tamu, dan Keluar dengan
- * konfirmasi. Teks untuk tamu sudah diperbaiki (bug B06): data tamu
- * tersimpan di Firestore berdasarkan UID anonymous, BUKAN hanya di HP.
+ * [extraContent] = halaman diagnostik transaksi (isi nyata hanya di build debug).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomePlaceholderScreen(
+fun AccountSheet(
     user: SessionUser,
     isLoggingOut: Boolean,
     isBusy: Boolean,
+    pendingWrites: PendingWriteStatus,
+    isSyncingPending: Boolean,
+    onSyncPending: () -> Unit,
     onRegisterClick: () -> Unit,
     onLoginClick: () -> Unit,
     onLogoutConfirmed: () -> Unit,
-    modifier: Modifier = Modifier,
-    pendingWrites: PendingWriteStatus = PendingWriteStatus.NONE,
-    isSyncingPending: Boolean = false,
-    onSyncPending: () -> Unit = {},
+    onDismiss: () -> Unit,
     extraContent: @Composable () -> Unit = {},
 ) {
-    // Di-key dengan UID: dialog tidak terbawa ke akun lain.
-    var showLogoutDialog by rememberSaveable(user.uid) { mutableStateOf(false) }
+    // Di-key dengan SESI: dialog tidak terbawa ke akun lain maupun ke sesi login berikutnya.
+    var showLogoutDialog by rememberSaveable(user.sessionKey) { mutableStateOf(false) }
 
-    Surface(modifier = modifier.fillMaxSize(), color = AppColors.OffWhite) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = AppColors.OffWhite,
+    ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .safeDrawingPadding()
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 24.dp),
+                .padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("Money Tracker", color = AppColors.DarkNavy, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            Text(
-                "Layar sementara untuk menguji login (Tahap 3) dan transaksi (Tahap 4). Dashboard dibangun di Tahap 5.",
-                color = AppColors.DarkNavy.copy(alpha = 0.6f),
-                fontSize = 13.sp,
-            )
+            Text("Akun", color = AppColors.DarkNavy, fontSize = 20.sp, fontWeight = FontWeight.Bold)
 
             AccountCard(user)
 
@@ -324,18 +319,3 @@ private fun signInMethodLabel(user: SessionUser): String {
  */
 private fun shortUid(uid: String): String =
     if (uid.length <= 10) uid else "${uid.take(6)}…${uid.takeLast(4)}"
-
-@Preview(showBackground = true, heightDp = 800)
-@Composable
-private fun HomePlaceholderGuestPreview() {
-    MoneyTrackerTheme {
-        HomePlaceholderScreen(
-            user = SessionUser(uid = "M2mJ12abcdefghijp212", email = null, isAnonymous = true),
-            isLoggingOut = false,
-            isBusy = false,
-            onRegisterClick = {},
-            onLoginClick = {},
-            onLogoutConfirmed = {},
-        )
-    }
-}

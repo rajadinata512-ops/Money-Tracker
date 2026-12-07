@@ -8,6 +8,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.example.moneytracker.data.model.SessionKey
 import com.example.moneytracker.ui.theme.AppColors
 import com.example.moneytracker.ui.theme.AppRadius
 import com.example.moneytracker.viewmodel.MessageKind
@@ -20,8 +21,20 @@ import com.example.moneytracker.viewmodel.MessageKind
 class AppSnackbarVisuals(
     override val message: String,
     val kind: MessageKind,
+    /**
+     * Tahap 4: pemilik pesan transaksi. `ownerUid == null` = pesan
+     * autentikasi (tidak terikat akun). `ownerSessionId == null` = hasil akhir
+     * server untuk akun itu (boleh tampil di sesi mana pun milik UID yang sama).
+     */
+    val ownerUid: String? = null,
+    val ownerSessionId: Long? = null,
 ) : SnackbarVisuals {
     override val actionLabel: String? = null
+
+    /** `true` jika pesan ini boleh tampil untuk [session] yang sedang aktif. */
+    fun belongsTo(session: SessionKey?): Boolean =
+        ownerUid == null || (ownerUid == session?.uid && (ownerSessionId == null || ownerSessionId == session?.sessionId))
+
     override val withDismissAction: Boolean = false
 
     // Pesan error biasanya lebih panjang dan perlu dibaca -> tampil lebih lama.

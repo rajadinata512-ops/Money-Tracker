@@ -41,6 +41,7 @@ import com.example.moneytracker.viewmodel.AuthUiState
 import com.example.moneytracker.viewmodel.AuthViewModel
 import com.example.moneytracker.viewmodel.BusyAction
 import com.example.moneytracker.viewmodel.PendingWriteStatus
+import com.example.moneytracker.viewmodel.ReceiptScanViewModel
 import com.example.moneytracker.viewmodel.TransactionViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.map
@@ -64,6 +65,7 @@ import kotlinx.coroutines.launch
 fun MoneyTrackerApp(
     viewModel: AuthViewModel = viewModel(factory = AuthViewModel.Factory),
     transactionViewModel: TransactionViewModel = viewModel(factory = TransactionViewModel.Factory),
+    receiptScanViewModel: ReceiptScanViewModel = viewModel(factory = ReceiptScanViewModel.Factory),
 ) {
     val authState by viewModel.authState.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -131,6 +133,7 @@ fun MoneyTrackerApp(
                 uiState = uiState,
                 viewModel = viewModel,
                 transactionViewModel = transactionViewModel,
+                receiptScanViewModel = receiptScanViewModel,
                 pendingWrites = pendingWrites,
                 isSyncingPending = isSyncingPending,
                 onGoogleClick = { viewModel.signInWithGoogle(activityContext) },
@@ -179,6 +182,7 @@ private fun LoggedInContent(
     uiState: AuthUiState,
     viewModel: AuthViewModel,
     transactionViewModel: TransactionViewModel,
+    receiptScanViewModel: ReceiptScanViewModel,
     pendingWrites: PendingWriteStatus,
     isSyncingPending: Boolean,
     onGoogleClick: () -> Unit,
@@ -206,6 +210,7 @@ private fun LoggedInContent(
         HomeScreen(
             user = user,
             viewModel = transactionViewModel,
+            scanViewModel = receiptScanViewModel,
             isLoggingOut = uiState.busy == BusyAction.LOGOUT,
             isBusy = uiState.busy != null,
             pendingWrites = pendingWrites,

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Tahap 7: folder yang boleh dibagikan FileProvider = HANYA cache/scan/
+    (tempat foto struk dari kamera, dihapus setelah dibaca AI).
+    Tidak ada folder lain aplikasi yang bisa diakses aplikasi kamera.
+-->
+<paths>
+    <cache-path name="scan" path="scan/" />
+</paths>

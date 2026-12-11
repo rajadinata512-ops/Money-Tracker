@@ -3,7 +3,10 @@ package com.example.moneytracker
 import android.content.Context
 import com.example.moneytracker.data.local.SessionPreferences
 import com.example.moneytracker.data.remote.GoogleCredentialDataSource
+import com.example.moneytracker.data.remote.ReceiptImageLoader
 import com.example.moneytracker.data.repository.AuthRepository
+import com.example.moneytracker.data.repository.ReceiptScanner
+import com.example.moneytracker.data.repository.ReceiptScannerRepository
 import com.example.moneytracker.data.repository.TransactionRepository
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -23,7 +26,7 @@ import com.google.firebase.firestore.FirebaseFirestore
  * Tahap 3: menerima `Context` aplikasi (untuk SharedPreferences dan
  * Credential Manager) dan menghapus repository diagnostik Tahap 2.
  * Tahap 4: menambahkan Cloud Firestore + TransactionRepository.
- * Tahap 7 akan menambahkan ReceiptScannerRepository.
+ * Tahap 7: ReceiptScannerRepository (Scan Struk lewat Firebase AI Logic).
  *
  * @param appContext WAJIB context Application (bukan Activity) karena
  *   objek di sini hidup selama aplikasi berjalan.
@@ -52,5 +55,10 @@ class AppContainer(private val appContext: Context) {
      */
     val transactionRepository: TransactionRepository by lazy {
         TransactionRepository(firestore) { firebaseAuth.currentUser?.uid }
+    }
+
+    /** Tahap 7: pembaca struk (foto -> Gemini -> data form). Tidak menulis ke Firestore. */
+    val receiptScanner: ReceiptScanner by lazy {
+        ReceiptScannerRepository(ReceiptImageLoader(appContext))
     }
 }

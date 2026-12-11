@@ -64,6 +64,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.moneytracker.data.model.ScannedReceipt
 import com.example.moneytracker.data.model.SessionKey
 import com.example.moneytracker.data.model.TransactionModel
 import com.example.moneytracker.data.model.TransactionType
@@ -74,6 +75,7 @@ import com.example.moneytracker.domain.TransactionFormDraft
 import com.example.moneytracker.domain.TransactionFormErrors
 import com.example.moneytracker.domain.TransactionFormInput
 import com.example.moneytracker.ui.components.RupiahVisualTransformation
+import com.example.moneytracker.ui.scanner.ScanPrefillBanner
 import com.example.moneytracker.ui.theme.AppColors
 import com.example.moneytracker.ui.theme.AppRadius
 import com.example.moneytracker.utils.DateLabels
@@ -113,6 +115,10 @@ private const val MSG_UNKNOWN_RESULT =
  * @param existing transaksi [targetId] di daftar saat ini (`null` jika tidak ada).
  * @param listLoaded `true` jika daftar sudah termuat (Ready). Saat Loading/Error,
  *   hilangnya [existing] tidak dianggap "transaksi sudah dihapus".
+ * @param scanned (Tahap 7) hasil Scan Struk untuk mengisi form TAMBAH pertama
+ *   kali. Hanya dipakai saat draf baru dibuat; setelah itu isinya hidup di
+ *   draf (ikut tersimpan saat HP diputar). Tidak ada yang tersimpan ke
+ *   Firestore sebelum pengguna menekan Simpan.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -124,6 +130,7 @@ fun TransactionFormSheet(
     viewModel: TransactionViewModel,
     zoneId: ZoneId,
     onDismiss: () -> Unit,
+    scanned: ScannedReceipt? = null,
 ) {
     // Seluruh isi form (isian, ID dokumen yang dipesan, permintaan yang
     // ditunggu, pesan) disimpan sebagai SATU draf. Saat dipulihkan (putar layar
@@ -136,7 +143,13 @@ fun TransactionFormSheet(
         )
     }
     var draft by rememberSaveable(saver = draftSaver) {
-        mutableStateOf(TransactionForm.draftFor(null, owner.uid, targetId, existing, Instant.now()))
+        mutableStateOf(
+            if (scanned != null && targetId == null) {
+                TransactionForm.newScanDraft(owner.uid, scanned, Instant.now(), zoneId)
+            } else {
+                TransactionForm.draftFor(null, owner.uid, targetId, existing, Instant.now())
+            },
+        )
     }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
@@ -256,6 +269,12 @@ fun TransactionFormSheet(
                 }
             }
             Spacer(Modifier.height(12.dp))
+
+            // Tahap 7: hanya untuk form yang diisi dari Scan Struk.
+            if (draft.fromScan) {
+                ScanPrefillBanner(dateMissing = draft.scanDateMissing)
+                Spacer(Modifier.height(16.dp))
+            }
 
             // Jenis: Pengeluaran / Pemasukan (urutan sama dengan Flutter).
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

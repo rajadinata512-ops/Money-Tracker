@@ -77,6 +77,13 @@ googleid = { group = "com.google.android.libraries.identity.googleid", name = "g
 # (kotlinxCoroutines = 1.11.0) supaya semua modul coroutines satu versi.
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
 
+# --- Tambahan Tahap 7 (Scan Struk; versi diatur firebaseBom 35.2.0) ---
+# Firebase AI Logic (Gemini) — 18.2.0 pada BoM ini. Tanpa API key Gemini di aplikasi.
+firebase-ai = { group = "com.google.firebase", name = "firebase-ai" }
+# App Check: Play Integrity untuk rilis, debug provider khusus build debug (20.1.0 pada BoM ini).
+firebase-appcheck-playintegrity = { group = "com.google.firebase", name = "firebase-appcheck-playintegrity" }
+firebase-appcheck-debug = { group = "com.google.firebase", name = "firebase-appcheck-debug" }
+
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

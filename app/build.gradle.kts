@@ -65,6 +65,13 @@ dependencies {
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.googleid)
 
+    // Tambahan Tahap 7: Scan Struk (Firebase AI Logic + App Check; versi diatur BoM)
+    implementation(libs.firebase.ai)
+    // Play Integrity HANYA untuk build release (app/src/release/.../AppCheckSetup.kt).
+    releaseImplementation(libs.firebase.appcheck.playintegrity)
+    // Debug provider HANYA untuk build debug: tidak ikut ke APK rilis.
+    debugImplementation(libs.firebase.appcheck.debug)
+
     testImplementation(libs.junit)
     // Tahap 4: menguji TransactionViewModel dengan coroutine & repository palsu
     testImplementation(libs.kotlinx.coroutines.test)

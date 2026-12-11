@@ -7,9 +7,11 @@ import android.app.Application
  * pun. Didaftarkan di AndroidManifest.xml lewat
  * `android:name=".MoneyTrackerApplication"`.
  *
- * Tugasnya hanya menyimpan [AppContainer] agar semua ViewModel memakai
- * instance repository yang sama. Pada Tahap 7, inisialisasi Firebase
- * App Check juga akan ditempatkan di sini.
+ * Tugasnya menyimpan [AppContainer] agar semua ViewModel memakai instance
+ * repository yang sama, dan (Tahap 7) memasang Firebase App Check SEBELUM
+ * layanan Firebase mana pun dipakai. Provider-nya beda per build:
+ * `app/src/debug/.../AppCheckSetup.kt` (debug provider) dan
+ * `app/src/release/.../AppCheckSetup.kt` (Play Integrity).
  */
 class MoneyTrackerApplication : Application() {
 
@@ -18,6 +20,8 @@ class MoneyTrackerApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Tahap 7: App Check dipasang paling awal, sebelum Auth/Firestore/AI dipakai.
+        AppCheckSetup.install(this)
         // Tahap 3: `this` = context Application (hidup selama aplikasi berjalan).
         container = AppContainer(this)
     }

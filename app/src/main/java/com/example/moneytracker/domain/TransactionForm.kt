@@ -1,5 +1,6 @@
 package com.example.moneytracker.domain
 
+import com.example.moneytracker.data.model.ScannedReceipt
 import com.example.moneytracker.data.model.TransactionDraft
 import com.example.moneytracker.data.model.TransactionModel
 import com.example.moneytracker.data.model.TransactionType
@@ -48,6 +49,10 @@ data class TransactionFormInput(
  * @property closing hasil sukses SUDAH diterima dan lembar sedang ditutup.
  *   Ikut disimpan, jadi putar layar di tengah animasi tutup tetap berakhir
  *   dengan lembar tertutup, dan selama itu form tidak menerima submit baru.
+ * @property fromScan (Tahap 7) form diisi dari hasil Scan Struk: tampilkan
+ *   banner "Diisi otomatis dari struk — periksa dulu sebelum disimpan."
+ * @property scanDateMissing (Tahap 7) tanggal struk tidak terbaca, jadi
+ *   tanggal diisi hari ini; form memberi tahu pengguna.
  */
 data class TransactionFormDraft(
     val ownerUid: String,
@@ -58,6 +63,8 @@ data class TransactionFormDraft(
     val submitted: Boolean = false,
     val message: String? = null,
     val closing: Boolean = false,
+    val fromScan: Boolean = false,
+    val scanDateMissing: Boolean = false,
 ) : Serializable {
     private companion object {
         private const val serialVersionUID = 1L
@@ -104,6 +111,37 @@ object TransactionForm {
             date = existing?.date ?: now,
         )
     }
+
+    /**
+     * Isi awal form dari hasil Scan Struk (Tahap 7) — padanan prefill
+     * `scannedData` di `AddTransactionSheet` Flutter:
+     * - jenis selalu Pengeluaran (struk = belanja; pengguna tetap bisa mengganti),
+     * - judul, nominal, kategori dari AI (kategori sudah dicocokkan ke daftar),
+     * - tanggal = tanggal struk dengan JAM SEKARANG (bukan tengah malam), supaya
+     *   transaksi baru tetap berada di atas transaksi lain hari itu.
+     */
+    fun fromScan(receipt: ScannedReceipt, now: Instant, zoneId: ZoneId): TransactionFormInput {
+        val categories = TransactionCategories.EXPENSE
+        val isCustom = receipt.category !in categories
+        return TransactionFormInput(
+            type = TransactionType.EXPENSE,
+            title = receipt.title,
+            amountDigits = receipt.amount.takeIf { it > 0 }?.toString().orEmpty(),
+            selectedCategory = if (isCustom) OTHER_CATEGORY else receipt.category,
+            customCategory = if (isCustom) receipt.category else "",
+            date = TransactionDatePolicy.withDate(now, receipt.date, zoneId),
+        )
+    }
+
+    /** Draf form TAMBAH yang diisi dari hasil scan (Tahap 7). */
+    fun newScanDraft(ownerUid: String, receipt: ScannedReceipt, now: Instant, zoneId: ZoneId): TransactionFormDraft =
+        TransactionFormDraft(
+            ownerUid = ownerUid,
+            targetId = null,
+            input = fromScan(receipt, now, zoneId),
+            fromScan = true,
+            scanDateMissing = !receipt.dateFromReceipt,
+        )
 
     /**
      * Ganti jenis. Kategori direset ke kategori pertama jenis baru jika

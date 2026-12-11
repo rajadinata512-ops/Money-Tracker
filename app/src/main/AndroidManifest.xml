@@ -12,6 +12,17 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!--
+        Tahap 7: aplikasi kamera boleh dibuka lewat ACTION_IMAGE_CAPTURE
+        (Android 11+ membatasi pencarian aplikasi lain tanpa deklarasi ini).
+        Tidak ada izin CAMERA: foto diambil oleh aplikasi kamera bawaan HP.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
+    <!--
         android:name=".MoneyTrackerApplication" (Tahap 2): kelas Application
         kustom yang menyiapkan AppContainer (Firebase + repository) satu kali
         saat aplikasi dibuka.
@@ -38,6 +49,23 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!--
+            Tahap 7 (Scan Struk): FileProvider memberi aplikasi kamera izin
+            SEMENTARA untuk menulis satu foto ke cache/scan/ aplikasi ini.
+            Karena itu aplikasi TIDAK meminta izin CAMERA maupun penyimpanan.
+            Folder yang dibagikan didaftarkan di res/xml/file_paths.xml.
+            authorities harus sama dengan ReceiptImageLoader.authority().
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 
 </manifest>

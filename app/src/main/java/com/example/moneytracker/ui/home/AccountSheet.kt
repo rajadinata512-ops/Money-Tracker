@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -111,7 +112,7 @@ fun AccountSheet(
                 Button(
                     onClick = onRegisterClick,
                     enabled = !isBusy,
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                     shape = RoundedCornerShape(AppRadius.Button),
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.SlateBlue, contentColor = AppColors.White),
                 ) {
@@ -120,7 +121,7 @@ fun AccountSheet(
                 OutlinedButton(
                     onClick = onLoginClick,
                     enabled = !isBusy,
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                     shape = RoundedCornerShape(AppRadius.Button),
                 ) {
                     ButtonContent(Icons.AutoMirrored.Rounded.Login, "Masuk ke Akun yang Sudah Ada", AppColors.DarkNavy)
@@ -132,7 +133,7 @@ fun AccountSheet(
             Button(
                 onClick = { showLogoutDialog = true },
                 enabled = !isBusy,
-                modifier = Modifier.fillMaxWidth().height(50.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                 shape = RoundedCornerShape(AppRadius.Button),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AppColors.Expense,
@@ -191,7 +192,7 @@ private fun AccountCard(user: SessionUser) {
                 }
             }
             Spacer(Modifier.width(16.dp))
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     ProfileLabels.accountTitle(user),
                     color = AppColors.DarkNavy,
@@ -199,17 +200,17 @@ private fun AccountCard(user: SessionUser) {
                     fontWeight = FontWeight.Bold,
                 )
                 ProfileLabels.secondaryEmail(user)?.let { email ->
-                    Text(email, color = AppColors.DarkNavy.copy(alpha = 0.7f), fontSize = 13.sp)
+                    Text(email, color = AppColors.DarkNavy.copy(alpha = 0.85f), fontSize = 13.sp)
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "Metode login: ${signInMethodLabel(user)}",
-                    color = AppColors.DarkNavy.copy(alpha = 0.6f),
+                    color = AppColors.DarkNavy.copy(alpha = 0.85f),
                     fontSize = 12.sp,
                 )
                 Text(
                     "UID: ${shortUid(user.uid)}",
-                    color = AppColors.DarkNavy.copy(alpha = 0.6f),
+                    color = AppColors.DarkNavy.copy(alpha = 0.85f),
                     fontSize = 12.sp,
                 )
             }
@@ -227,7 +228,7 @@ private fun InfoNote(text: String) {
     ) {
         Icon(Icons.Rounded.Info, contentDescription = null, tint = AppColors.SlateBlue, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
-        Text(text, color = AppColors.DarkNavy, fontSize = 13.sp)
+        Text(text, modifier = Modifier.weight(1f), color = AppColors.DarkNavy, fontSize = 13.sp)
     }
 }
 
@@ -265,7 +266,7 @@ private fun LogoutDialog(
             )
         },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     if (isGuest) {
                         "Akun tamu tidak punya email atau password, jadi setelah keluar akun ini TIDAK bisa " +
@@ -285,18 +286,22 @@ private fun LogoutDialog(
                     isSyncing = isSyncingPending,
                     onSync = onSyncPending,
                 )
+                // Aksi ketiga berada dalam isi agar tombol dialog tidak
+                // bertabrakan pada lebar 320dp / ukuran font 200%.
+                if (isGuest) {
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = onRegisterInstead,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text("Daftar Akun", color = AppColors.DarkNavy)
+                    }
+                }
             }
         },
         dismissButton = {
-            Row {
-                TextButton(onClick = onDismiss) {
-                    Text("Batal", color = AppColors.SlateBlue)
-                }
-                if (isGuest) {
-                    TextButton(onClick = onRegisterInstead) {
-                        Text("Daftar Akun", color = AppColors.SlateBlue, fontWeight = FontWeight.SemiBold)
-                    }
-                }
+            TextButton(onClick = onDismiss) {
+                Text("Batal", color = AppColors.SlateBlue)
             }
         },
         confirmButton = {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.CircularProgressIndicator
@@ -25,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -251,8 +253,8 @@ private fun LoggedInContent(
                     OutlinedButton(
                         onClick = viewModel::checkPendingTransfer,
                         enabled = uiState.busy == null,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Periksa Transfer Tamu Tertunda") }
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) { Text("Periksa Transfer Tamu Tertunda", textAlign = TextAlign.Center) }
                 }
                 // Diagnostik transaksi: isi nyata hanya di build debug
                 // (app/src/debug); di build release fungsi ini kosong.
@@ -270,7 +272,7 @@ private fun LoadingScreen() {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator(color = AppColors.SlateBlue)
                 Spacer(Modifier.height(16.dp))
-                Text("Menyiapkan sesi…", color = AppColors.DarkNavy.copy(alpha = 0.6f), fontSize = 13.sp)
+                Text("Menyiapkan sesi…", color = AppColors.DarkNavy.copy(alpha = 0.85f), fontSize = 13.sp)
             }
         }
     }

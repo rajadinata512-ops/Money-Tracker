@@ -217,7 +217,6 @@ private fun ChartCardContent(summary: FinancialSummary, transactions: List<Trans
             verticalAlignment = Alignment.Top,
             modifier = Modifier.fillMaxWidth(),
         ) { page ->
-            val isCurrent = pagerState.currentPage == page
             when (page) {
                 0 -> DonutPage(
                     title = PAGE_TITLES[0],
@@ -225,7 +224,6 @@ private fun ChartCardContent(summary: FinancialSummary, transactions: List<Trans
                     colors = INCOME_EXPENSE_COLORS,
                     emptyMessage = "Belum ada data transaksi untuk ditampilkan.",
                     animationsEnabled = animationsEnabled,
-                    isCurrentPage = isCurrent,
                 )
                 else -> DonutPage(
                     title = PAGE_TITLES[1],
@@ -233,7 +231,6 @@ private fun ChartCardContent(summary: FinancialSummary, transactions: List<Trans
                     colors = CATEGORY_COLORS,
                     emptyMessage = "Belum ada data pengeluaran untuk ditampilkan.",
                     animationsEnabled = animationsEnabled,
-                    isCurrentPage = isCurrent,
                 )
             }
         }
@@ -258,7 +255,6 @@ private fun DonutPage(
     colors: List<Color>,
     emptyMessage: String,
     animationsEnabled: Boolean,
-    isCurrentPage: Boolean,
 ) {
     Column(Modifier.fillMaxWidth()) {
         Text(title, color = AppColors.DarkNavy.copy(alpha = 0.6f), fontSize = 12.sp)
@@ -271,7 +267,7 @@ private fun DonutPage(
                     .heightIn(min = DONUT_MAX_SIZE),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(emptyMessage, color = AppColors.DarkNavy.copy(alpha = 0.45f), textAlign = TextAlign.Center)
+                Text(emptyMessage, color = AppColors.DarkNavy.copy(alpha = 0.82f), textAlign = TextAlign.Center)
             }
             return@Column
         }
@@ -285,13 +281,13 @@ private fun DonutPage(
             val donutSize = if (stacked) minOf(DONUT_MAX_SIZE, maxWidth) else minOf(DONUT_MAX_SIZE, maxWidth * 0.42f)
             if (stacked) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    AnimatedDonut(data.slices, colors, donutSize, animationsEnabled, description, revealed, isCurrentPage) { revealed = true }
+                    AnimatedDonut(data.slices, colors, donutSize, animationsEnabled, description, revealed) { revealed = true }
                     Spacer(Modifier.height(16.dp))
                     Legend(data.slices, colors, Modifier.fillMaxWidth())
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    AnimatedDonut(data.slices, colors, donutSize, animationsEnabled, description, revealed, isCurrentPage) { revealed = true }
+                    AnimatedDonut(data.slices, colors, donutSize, animationsEnabled, description, revealed) { revealed = true }
                     Spacer(Modifier.width(20.dp))
                     Legend(data.slices, colors, Modifier.weight(1f))
                 }
@@ -303,9 +299,8 @@ private fun DonutPage(
 /**
  * Donut beranimasi (Canvas + `Animatable`).
  *
- * - Muncul pertama: cincin "tumbuh" 0° -> 360° ([REVEAL_MS]) saat halamannya
- *   pertama kali dibuka. Tanda sudah muncul disimpan (`rememberSaveable`),
- *   jadi putar layar / geser bolak-balik tidak mengulangnya.
+ * - Muncul pertama: cincin "tumbuh" 0° -> 360° ([REVEAL_MS]). Tanda sudah
+ *   muncul disimpan (`rememberSaveable`), jadi putar layar tidak mengulangnya.
  * - Perubahan nominal: tiap potongan bergerak halus ke proporsi barunya
  *   ([CHANGE_MS]). Kunci animasi = peta label -> proporsi; snapshot dengan
  *   nominal sama menghasilkan peta yang SAMA, jadi tidak ada animasi ulang
@@ -325,7 +320,6 @@ private fun AnimatedDonut(
     animationsEnabled: Boolean,
     description: String,
     revealed: Boolean,
-    isCurrentPage: Boolean,
     onRevealed: () -> Unit,
 ) {
     val targets = remember(slices) { slices.map { it.label }.zip(FinancialChart.fractions(slices)).toMap() }
@@ -341,10 +335,7 @@ private fun AnimatedDonut(
     val order = remember { mutableStateListOf<String>().apply { addAll(targets.keys) } }
 
     val reveal = remember { Animatable(if (revealed || !animationsEnabled) 1f else 0f) }
-    // Halaman 2 sudah disiapkan sebelum terlihat; donutnya baru "tumbuh" saat
-    // halaman itu pertama kali dibuka (lewat tengah geseran), bukan di luar layar.
-    LaunchedEffect(isCurrentPage) {
-        if (!isCurrentPage) return@LaunchedEffect
+    LaunchedEffect(Unit) {
         if (reveal.value < 1f) reveal.animateTo(1f, tween(REVEAL_MS))
         onRevealed()
     }

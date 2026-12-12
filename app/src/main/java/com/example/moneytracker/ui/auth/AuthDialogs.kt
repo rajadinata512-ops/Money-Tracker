@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -71,6 +72,7 @@ fun ForgotPasswordDialog(
     }
 
     AlertDialog(
+        modifier = Modifier.imePadding(),
         onDismissRequest = { if (!isSending) onDismiss() },
         properties = DialogProperties(dismissOnBackPress = !isSending, dismissOnClickOutside = !isSending),
         containerColor = AppColors.OffWhite,
@@ -79,7 +81,7 @@ fun ForgotPasswordDialog(
             Text("Reset Password", color = AppColors.DarkNavy, fontWeight = FontWeight.Bold)
         },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     "Masukkan email akun Anda. Kami akan mengirimkan tautan untuk membuat password baru.",
                     color = AppColors.DarkNavy.copy(alpha = 0.7f),
@@ -243,7 +245,7 @@ fun GuestSwitchDialog(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "Ingin membuat akun BARU? Pilih Batal lalu \"Daftar\" — data tamu ikut tanpa perlu disalin.",
-                    color = AppColors.DarkNavy.copy(alpha = 0.6f),
+                    color = AppColors.DarkNavy.copy(alpha = 0.85f),
                     fontSize = 12.sp,
                 )
                 // Tahap 4: perubahan tertunda (atau status yang belum diketahui).
@@ -308,12 +310,14 @@ fun PendingGuestTransferDialog(
                 )
             },
             text = {
-                Text(
-                    if (transfer.isLocalCleanup) GuestTransferPlan.localCleanupWarning()
-                    else GuestTransferPlan.discardWarning(transfer.total, transfer.targetLabel),
-                    color = AppColors.DarkNavy.copy(alpha = 0.8f),
-                    fontSize = 14.sp,
-                )
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        if (transfer.isLocalCleanup) GuestTransferPlan.localCleanupWarning()
+                        else GuestTransferPlan.discardWarning(transfer.total, transfer.targetLabel),
+                        color = AppColors.DarkNavy.copy(alpha = 0.85f),
+                        fontSize = 14.sp,
+                    )
+                }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDiscard = false }) { Text("Kembali", color = AppColors.SlateBlue) }
@@ -352,7 +356,7 @@ fun PendingGuestTransferDialog(
             )
         },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     GuestTransferPlan.pendingMessage(transfer.status, transfer.total, transfer.confirmedItems, transfer.targetLabel),
                     color = AppColors.DarkNavy.copy(alpha = 0.8f),

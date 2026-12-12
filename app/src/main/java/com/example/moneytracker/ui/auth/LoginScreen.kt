@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -131,7 +132,7 @@ fun LoginScreen(
     }
 
     Surface(modifier = modifier.fillMaxSize(), color = AppColors.OffWhite) {
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -242,7 +243,7 @@ fun LoginScreen(
                 Button(
                     onClick = { submit() },
                     enabled = !isBusy,
-                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
                     shape = RoundedCornerShape(AppRadius.Button),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AppColors.SlateBlue,
@@ -409,26 +410,22 @@ private fun SecondaryButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    // Saat nonaktif (ada proses lain berjalan) tombol dibuat pudar (alpha 0,4),
-    // supaya jelas sedang tidak bisa ditekan. Sebelumnya warnanya sama persis.
-    val contentColor = if (enabled || isLoading) AppColors.DarkNavy else AppColors.DarkNavy.copy(alpha = 0.4f)
-    val borderAlpha = if (enabled || isLoading) 0.8f else 0.4f
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(AppRadius.Button),
-        border = BorderStroke(1.dp, AppColors.GreyishBlue.copy(alpha = borderAlpha)),
+        border = BorderStroke(1.dp, AppColors.GreyishBlue.copy(alpha = 0.8f)),
         contentPadding = PaddingValues(vertical = 14.dp, horizontal = 16.dp),
     ) {
         if (isLoading) {
             ButtonSpinner(color = AppColors.SlateBlue, size = 18)
         } else {
             if (icon != null) {
-                Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(18.dp))
+                Icon(icon, contentDescription = null, tint = AppColors.DarkNavy, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
             }
-            Text(text, color = contentColor, fontWeight = FontWeight.SemiBold)
+            Text(text, color = AppColors.DarkNavy, fontWeight = FontWeight.SemiBold)
         }
     }
 }

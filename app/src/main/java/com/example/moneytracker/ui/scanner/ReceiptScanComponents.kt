@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PhotoCamera
@@ -57,13 +59,21 @@ fun ScanSourceSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = AppColors.OffWhite,
     ) {
-        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 32.dp)) {
             Text("Scan Struk", color = AppColors.DarkNavy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
             Text(
                 "Foto struk belanja, AI akan bantu isi form transaksi otomatis.",
-                color = AppColors.DarkNavy.copy(alpha = 0.6f),
+                color = AppColors.DarkNavy.copy(alpha = 0.8f),
                 fontSize = 13.sp,
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Foto struk akan dikirim melalui Firebase AI Logic untuk diproses oleh Gemini. " +
+                    "Hindari foto berisi informasi pribadi sensitif. Periksa hasilnya sebelum menyimpan transaksi.",
+                color = AppColors.DarkNavy.copy(alpha = 0.85f),
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
             )
             Spacer(Modifier.height(20.dp))
             SourceOption(Icons.Outlined.PhotoCamera, "Ambil Foto", onCamera)
@@ -149,7 +159,7 @@ fun ScanErrorDialog(
         onDismissRequest = onDismiss,
         containerColor = AppColors.CardWhite,
         title = { Text("Scan struk gagal", color = AppColors.DarkNavy, fontWeight = FontWeight.Bold) },
-        text = { Text(message, color = AppColors.DarkNavy.copy(alpha = 0.8f)) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(message, color = AppColors.DarkNavy.copy(alpha = 0.85f)) } },
         confirmButton = { TextButton(onClick = onRetry) { Text("Coba Lagi", color = AppColors.SlateBlue) } },
         dismissButton = { TextButton(onClick = onManual) { Text("Isi Manual", color = AppColors.DarkNavy) } },
     )

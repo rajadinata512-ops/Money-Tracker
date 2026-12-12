@@ -3,6 +3,8 @@ package com.example.moneytracker.ui.transaction
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -37,7 +39,7 @@ fun DeleteTransactionDialog(
         shape = RoundedCornerShape(AppRadius.Tile),
         title = { Text("Hapus Transaksi?", color = AppColors.DarkNavy, fontWeight = FontWeight.Bold) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     "Transaksi \"$title\" akan dihapus permanen dan tidak bisa dikembalikan.",
                     color = AppColors.DarkNavy.copy(alpha = 0.7f),

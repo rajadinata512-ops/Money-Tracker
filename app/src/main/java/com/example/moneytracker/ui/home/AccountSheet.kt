@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.moneytracker.data.model.SessionUser
+import com.example.moneytracker.domain.ProfileLabels
 import com.example.moneytracker.ui.components.PendingWritesWarning
 import com.example.moneytracker.ui.theme.AppColors
 import com.example.moneytracker.ui.theme.AppRadius
@@ -57,7 +58,12 @@ import com.example.moneytracker.viewmodel.PendingWriteStatus
  * `ProfileSheet` Flutter). Isinya dipindah dari layar sementara Tahap 3–4
  * (`HomePlaceholderScreen`, sudah dihapus): status akun, tombol Daftar/Masuk
  * untuk tamu, Keluar dengan konfirmasi + peringatan perubahan tertunda.
- * Tampilan profil lengkap dirapikan di Tahap 8.
+ *
+ * Tahap 8 (profil final): avatar berisi huruf awal nama/email (tamu: ikon
+ * orang), dan catatan tamu menjelaskan dua jalan aman: Daftar (UID & data
+ * tetap) atau Masuk ke akun yang sudah ada sambil menyalin transaksi tamu
+ * (B05). Nama file tetap `AccountSheet.kt` (rencana Tahap 1:
+ * `ui/profile/ProfileSheet.kt`) supaya tidak ada file yang harus dihapus.
  *
  * [extraContent] = halaman diagnostik transaksi (isi nyata hanya di build debug).
  */
@@ -98,8 +104,9 @@ fun AccountSheet(
             if (user.isAnonymous) {
                 InfoNote(
                     "Transaksi akun tamu disimpan di Cloud Firestore berdasarkan UID anonymous di atas. " +
-                        "Jika keluar atau ganti HP tanpa mendaftar, akun tamu ini tidak bisa dibuka lagi. " +
-                        "Daftarkan akun agar data tetap aman — UID dan data tamu tidak berubah.",
+                        "Jika keluar atau ganti HP tanpa mendaftar, akun tamu ini tidak bisa dibuka lagi.\n\n" +
+                        "• Belum punya akun: Daftar — UID dan data tamu tetap.\n" +
+                        "• Sudah punya akun: Masuk — transaksi tamu bisa disalin ke akun itu.",
                 )
                 Button(
                     onClick = onRegisterClick,
@@ -176,18 +183,23 @@ private fun AccountCard(user: SessionUser) {
                     .background(AppColors.SlateBlue.copy(alpha = 0.12f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Person, contentDescription = null, tint = AppColors.SlateBlue, modifier = Modifier.size(28.dp))
+                val initial = ProfileLabels.avatarInitial(user)
+                if (initial == null) {
+                    Icon(Icons.Rounded.Person, contentDescription = null, tint = AppColors.SlateBlue, modifier = Modifier.size(28.dp))
+                } else {
+                    Text(initial, color = AppColors.SlateBlue, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                }
             }
             Spacer(Modifier.width(16.dp))
             Column {
                 Text(
-                    accountTitle(user),
+                    ProfileLabels.accountTitle(user),
                     color = AppColors.DarkNavy,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                 )
-                if (!user.isAnonymous && user.displayName != null && user.email != null) {
-                    Text(user.email, color = AppColors.DarkNavy.copy(alpha = 0.7f), fontSize = 13.sp)
+                ProfileLabels.secondaryEmail(user)?.let { email ->
+                    Text(email, color = AppColors.DarkNavy.copy(alpha = 0.7f), fontSize = 13.sp)
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -295,11 +307,6 @@ private fun LogoutDialog(
     )
 }
 
-private fun accountTitle(user: SessionUser): String = when {
-    user.isAnonymous -> "Pengguna Tamu"
-    user.displayName != null -> user.displayName
-    else -> user.email ?: "-"
-}
 
 private fun signInMethodLabel(user: SessionUser): String {
     if (user.isAnonymous) return "Tamu (anonymous)"

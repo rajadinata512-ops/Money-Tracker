@@ -1,6 +1,7 @@
 package com.example.moneytracker.viewmodel
 
 import com.example.moneytracker.data.model.SessionUser
+import com.example.moneytracker.domain.PendingTransferStatus
 import com.google.firebase.auth.AuthCredential
 
 /**
@@ -19,7 +20,7 @@ sealed interface AuthState {
 }
 
 /** Aksi yang sedang berjalan; dipakai untuk spinner & menonaktifkan tombol. */
-enum class BusyAction { EMAIL, GOOGLE, GUEST, RESET_PASSWORD, LOGOUT }
+enum class BusyAction { EMAIL, GOOGLE, GUEST, RESET_PASSWORD, LOGOUT, GUEST_TRANSFER }
 
 /**
  * Permintaan pindah dari akun tamu ke akun lain yang SUDAH terdaftar.
@@ -39,6 +40,14 @@ sealed interface GuestSwitchRequest {
      */
     fun isStillValidFor(user: SessionUser?): Boolean =
         user != null && user.isAnonymous && user.uid == guestUid
+
+    /** Tanpa email Google, provider subject yang *terverifikasi* tidak tersedia
+     * sebelum login pada alur ini. TargetLabel BUKAN bukti identitas. */
+    val canCopySafely: Boolean
+        get() = when (this) {
+            is Email -> email.isNotBlank()
+            is Google -> !email.isNullOrBlank()
+        }
 
     /**
      * Password hanya hidup di memori ViewModel sampai dialog dijawab
@@ -73,7 +82,32 @@ data class AuthUiState(
     val forgotPasswordEmail: String? = null,
     /** Bukan `null` = dialog peringatan akun tamu tampil. */
     val pendingGuestSwitch: GuestSwitchRequest? = null,
+    /**
+     * Tahap 8 (final fix): penyalinan transaksi tamu yang belum selesai
+     * MILIK akun yang sedang login. Bukan `null` = dialog tampil. Isi
+     * transaksi TIDAK ada di sini (hanya jumlah); datanya ada di penyimpanan
+     * terenkripsi dan dibaca ulang oleh GuestTransferManager.
+     */
+    val pendingGuestTransfer: PendingTransferUi? = null,
 )
+
+/** Ringkasan penyalinan tertunda untuk dialog (tanpa isi transaksi). */
+data class PendingTransferUi(
+    val targetUid: String,
+    val targetLabel: String,
+    val total: Int,
+    val confirmedItems: Int,
+    val status: PendingTransferStatus,
+) {
+    /** Dialog tanpa isi snapshot: hanya boleh membersihkan file lokal setelah konfirmasi. */
+    val isIdentityUnverified: Boolean get() = status == PendingTransferStatus.IDENTITY_UNVERIFIED
+
+    val isLocalCleanup: Boolean get() = status in setOf(
+        PendingTransferStatus.LEGACY_UNIDENTIFIED,
+        PendingTransferStatus.LOCAL_UNRECOVERABLE,
+        PendingTransferStatus.CLEANUP_PENDING,
+    )
+}
 
 enum class MessageKind { INFO, SUCCESS, ERROR }
 

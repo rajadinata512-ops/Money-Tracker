@@ -5,10 +5,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,6 +33,7 @@ import com.example.moneytracker.data.model.SessionUser
 import com.example.moneytracker.ui.auth.ForgotPasswordDialog
 import com.example.moneytracker.ui.auth.GuestSwitchDialog
 import com.example.moneytracker.ui.auth.LoginScreen
+import com.example.moneytracker.ui.auth.PendingGuestTransferDialog
 import com.example.moneytracker.ui.components.AppSnackbarHost
 import com.example.moneytracker.ui.components.AppSnackbarVisuals
 import com.example.moneytracker.ui.diagnostics.TransactionDiagnostics
@@ -42,9 +45,11 @@ import com.example.moneytracker.viewmodel.AuthViewModel
 import com.example.moneytracker.viewmodel.BusyAction
 import com.example.moneytracker.viewmodel.PendingWriteStatus
 import com.example.moneytracker.viewmodel.ReceiptScanViewModel
+import com.example.moneytracker.viewmodel.TransactionListState
 import com.example.moneytracker.viewmodel.TransactionViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
@@ -74,6 +79,7 @@ fun MoneyTrackerApp(
     val activityContext = LocalContext.current
 
     val pendingWrites by transactionViewModel.pendingWrites.collectAsStateWithLifecycle()
+    val transactionList by transactionViewModel.listState.collectAsStateWithLifecycle()
     val isSyncingPending by transactionViewModel.isSyncingPending.collectAsStateWithLifecycle()
     // Identitas SESI (UID + nomor sesi): keluar lalu masuk lagi ke akun yang
     // sama dianggap sesi baru, jadi Snackbar sesi lama tetap ditutup.
@@ -159,14 +165,34 @@ fun MoneyTrackerApp(
     }
 
     uiState.pendingGuestSwitch?.let { request ->
+        // Tahap 8: jumlah transaksi tamu = daftar dashboard akun tamu ini (null = belum termuat).
+        val guestCount = (transactionList as? TransactionListState.Ready)
+            ?.takeIf { it.owner == currentSession && it.owner?.uid == request.guestUid }
+            ?.items?.size
         GuestSwitchDialog(
             targetLabel = request.targetLabel,
-            onConfirm = viewModel::confirmGuestSwitch,
+            onConfirm = { copy -> viewModel.confirmGuestSwitch(copyGuestData = copy) },
             onDismiss = viewModel::dismissGuestSwitch,
+            guestUid = request.guestUid,
+            guestTransactionCount = guestCount,
+            copyAllowed = request.canCopySafely,
             pendingWrites = pendingWrites,
             isSyncingPending = isSyncingPending,
             onSyncPending = transactionViewModel::syncPendingWrites,
         )
+    }
+
+    uiState.pendingGuestTransfer?.let { transfer ->
+        // Hanya untuk akun tujuan yang sedang login (disaring juga di ViewModel).
+        if (transfer.targetUid == (authState as? AuthState.LoggedIn)?.user?.uid) {
+            PendingGuestTransferDialog(
+                transfer = transfer,
+                isBusy = uiState.busy == BusyAction.GUEST_TRANSFER,
+                onRetry = viewModel::retryGuestTransfer,
+                onLater = viewModel::postponeGuestTransfer,
+                onDiscard = viewModel::discardGuestTransfer,
+            )
+        }
     }
 }
 
@@ -219,6 +245,15 @@ private fun LoggedInContent(
             onLoginClick = { guestLoginMode = false },
             onLogoutConfirmed = viewModel::signOut,
             accountExtraContent = {
+                if (!user.isAnonymous) {
+                    // Tahap 8: pengguna dapat membuka kembali pemulihan yang
+                    // dipilih "Nanti" tanpa harus restart aplikasi.
+                    OutlinedButton(
+                        onClick = viewModel::checkPendingTransfer,
+                        enabled = uiState.busy == null,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Periksa Transfer Tamu Tertunda") }
+                }
                 // Diagnostik transaksi: isi nyata hanya di build debug
                 // (app/src/debug); di build release fungsi ini kosong.
                 // expectedSession = sesi (UID + nomor sesi) yang ditampilkan layar ini.

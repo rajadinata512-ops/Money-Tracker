@@ -35,6 +35,58 @@ object SimpleJson {
         return value
     }
 
+    /**
+     * Kebalikan [parse] (Tahap 8: menyimpan transfer tamu tertunda).
+     * Menerima Map (kunci String), List, String, Long/Int, Boolean, null.
+     * Double sengaja ditolak: semua angka di aplikasi ini bilangan bulat.
+     */
+    fun stringify(value: Any?): String = StringBuilder().also { write(it, value) }.toString()
+
+    private fun write(out: StringBuilder, value: Any?) {
+        when (value) {
+            null -> out.append("null")
+            is Boolean -> out.append(value)
+            is Long, is Int -> out.append(value)
+            is String -> writeString(out, value)
+            is Map<*, *> -> {
+                out.append('{')
+                value.entries.forEachIndexed { index, (key, item) ->
+                    require(key is String) { "Kunci JSON harus String" }
+                    if (index > 0) out.append(',')
+                    writeString(out, key)
+                    out.append(':')
+                    write(out, item)
+                }
+                out.append('}')
+            }
+            is List<*> -> {
+                out.append('[')
+                value.forEachIndexed { index, item ->
+                    if (index > 0) out.append(',')
+                    write(out, item)
+                }
+                out.append(']')
+            }
+            else -> throw IllegalArgumentException("Tipe tidak didukung: ${value::class.simpleName}")
+        }
+    }
+
+    private fun writeString(out: StringBuilder, text: String) {
+        out.append('"')
+        for (c in text) {
+            when {
+                c == '"' -> out.append("\\\"")
+                c == '\\' -> out.append("\\\\")
+                c == '\n' -> out.append("\\n")
+                c == '\r' -> out.append("\\r")
+                c == '\t' -> out.append("\\t")
+                c < ' ' -> out.append("\\u").append(String.format("%04x", c.code))
+                else -> out.append(c)
+            }
+        }
+        out.append('"')
+    }
+
     private class Reader(private val s: String) {
         private var i = 0
 

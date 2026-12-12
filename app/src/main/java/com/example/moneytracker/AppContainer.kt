@@ -1,15 +1,22 @@
 package com.example.moneytracker
 
 import android.content.Context
+import com.example.moneytracker.data.local.AesGcmSnapshotCipher
+import com.example.moneytracker.data.local.AndroidKeystoreKeys
+import com.example.moneytracker.data.local.EncryptedFileTransferStore
 import com.example.moneytracker.data.local.SessionPreferences
 import com.example.moneytracker.data.remote.GoogleCredentialDataSource
 import com.example.moneytracker.data.remote.ReceiptImageLoader
 import com.example.moneytracker.data.repository.AuthRepository
+import com.example.moneytracker.data.repository.GuestTransactionTransfer
+import com.example.moneytracker.data.repository.GuestTransferManager
+import com.example.moneytracker.data.repository.GuestTransferRepository
 import com.example.moneytracker.data.repository.ReceiptScanner
 import com.example.moneytracker.data.repository.ReceiptScannerRepository
 import com.example.moneytracker.data.repository.TransactionRepository
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import java.io.File
 
 /**
  * "Wadah" dependency manual (tanpa Hilt/Koin) — satu instance per aplikasi.
@@ -55,6 +62,26 @@ class AppContainer(private val appContext: Context) {
      */
     val transactionRepository: TransactionRepository by lazy {
         TransactionRepository(firestore) { firebaseAuth.currentUser?.uid }
+    }
+
+    /** Tahap 8: penyalin transaksi tamu ke akun yang sudah terdaftar (B05). */
+    private val guestTransfer: GuestTransactionTransfer by lazy {
+        GuestTransferRepository(firestore) { firebaseAuth.currentUser?.uid }
+    }
+
+    /**
+     * Tahap 8 final fix: penyalinan transaksi tamu yang tahan aplikasi
+     * tertutup. Salinan sementara disimpan TERENKRIPSI (AES-256-GCM, kunci di
+     * Android Keystore) di `noBackupFilesDir/guest_transfer/pending.bin`.
+     */
+    val guestTransferManager: GuestTransferManager by lazy {
+        GuestTransferManager(
+            store = EncryptedFileTransferStore(
+                file = File(File(appContext.noBackupFilesDir, EncryptedFileTransferStore.FOLDER), EncryptedFileTransferStore.FILE_NAME),
+                cipher = AesGcmSnapshotCipher(AndroidKeystoreKeys),
+            ),
+            transfer = guestTransfer,
+        )
     }
 
     /** Tahap 7: pembaca struk (foto -> Gemini -> data form). Tidak menulis ke Firestore. */

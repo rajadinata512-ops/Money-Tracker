@@ -87,6 +87,9 @@ fun MoneyTrackerApp(
     // sama dianggap sesi baru, jadi Snackbar sesi lama tetap ditutup.
     val currentSession = (authState as? AuthState.LoggedIn)?.user?.sessionKey
 
+    // ReceiptScanViewModel berlangganan langsung authRepository.session.
+    // Callback ActivityResult tidak menunggu recomposition untuk mengetahui logout.
+
     // Pesan dari kedua ViewModel -> satu Snackbar. Hanya ADA SATU slot: pesan
     // baru membatalkan pesan sebelumnya (yang tampil maupun yang masih antre),
     // jadi tidak ada antrean Snackbar lama yang bisa "menyusul" ke akun lain.

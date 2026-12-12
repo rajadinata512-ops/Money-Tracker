@@ -58,37 +58,15 @@ import com.example.moneytracker.viewmodel.TransactionListState
 import com.example.moneytracker.viewmodel.TransactionViewModel
 import java.time.ZoneId
 
-/**
- * Penanda "form tambah" di [formTarget]. Pola `__..__` dicadangkan Firestore
- * untuk ID dokumen, jadi tidak mungkin sama dengan ID transaksi asli.
- */
+/** Penanda form; tidak mungkin sama dengan ID transaksi Firestore normal. */
 private const val NEW_TRANSACTION = "__new__"
-
-/** Penanda "form tambah dari hasil Scan Struk" (Tahap 7), pola `__..__` yang sama. */
 private const val NEW_FROM_SCAN = "__scan__"
-
-/** Tidak ada aplikasi kamera di HP (mis. emulator tanpa kamera). */
 private const val MSG_NO_CAMERA = "Aplikasi kamera tidak ditemukan. Pilih foto dari galeri, atau isi transaksi secara manual."
-
-/** Kamera gagal disiapkan / dibuka karena sebab lain (mis. ditolak sistem). */
 private const val MSG_CAMERA_FAILED = "Kamera tidak bisa dibuka. Coba lagi, pilih foto dari galeri, atau isi transaksi secara manual."
 
 /**
- * Dashboard (Tahap 5) — padanan `HomeScreen` Flutter:
- * kartu saldo, grafik (Tahap 6), riwayat per bulan, form tambah/edit
- * (bottom sheet), konfirmasi hapus, Scan Struk (Tahap 7), plus status
- * sinkron dan peringatan dokumen yang dilewati.
- *
- * Alur Scan Struk (Tahap 7, padanan `_startReceiptScan` Flutter):
- * tombol scan -> pilih Kamera / Galeri -> dialog "AI sedang membaca struk..."
- * -> berhasil: form Tambah TERISI (pengguna memeriksa lalu menekan Simpan;
- * tidak ada simpan otomatis) / gagal: dialog dengan Coba Lagi / Isi Manual.
- *
- * Isolasi akun: semua state layar di-key dengan sesi [user] (UID + nomor
- * sesi), dan data hanya diambil dari [TransactionListState] milik sesi itu
- * ([TransactionListState.visibleFor]).
- *
- * @param accountExtraContent isi tambahan lembar Akun (diagnostik, debug saja).
+ * Dashboard asli Tahap 5–9 dipertahankan. Perubahan Tahap 10 hanya pada
+ * ikatan ActivityResult kamera/galeri ke SessionKey pada waktu LAUNCH.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,38 +92,26 @@ fun HomeScreen(
     val ready = state as? TransactionListState.Ready
     val zoneId = remember { ZoneId.systemDefault() }
 
-    // Semua state layar di-key dengan SESI: keluar lalu masuk lagi = layar baru.
     var showAccount by rememberSaveable(session) { mutableStateOf(false) }
-    /** `null` = form tertutup; [NEW_TRANSACTION] = tambah; selain itu = ID yang diedit. */
     var formTarget by rememberSaveable(session) { mutableStateOf<String?>(null) }
     var deleteTargetId by rememberSaveable(session) { mutableStateOf<String?>(null) }
 
-    // ---------------- Tahap 7: Scan Struk
     val rawScanState by scanViewModel.state.collectAsStateWithLifecycle()
     val scanState = ReceiptScanState.visibleFor(rawScanState, session)
-    // Sesi berganti / logout: scan & hasil milik sesi lama dibatalkan.
-    LaunchedEffect(session) { scanViewModel.resetFor(session) }
+    // resetFor(session) TIDAK dipanggil dari UI: ViewModel mengikuti sumber
+    // authRepository.session langsung, termasuk saat logout (null).
     var showScanSource by rememberSaveable(session) { mutableStateOf(false) }
-    /** Hasil scan yang sedang dipakai form [NEW_FROM_SCAN] (ikut tersimpan saat HP diputar). */
     var scanPrefill by rememberSaveable(session) { mutableStateOf<ScannedReceipt?>(null) }
-    /** URI foto kamera yang sedang ditunggu; disimpan karena aplikasi bisa dimatikan saat kamera terbuka. */
-    var pendingCameraUri by rememberSaveable(session) { mutableStateOf<String?>(null) }
     var localScanError by rememberSaveable(session) { mutableStateOf<String?>(null) }
     val context = LocalContext.current
 
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
-        val uri = pendingCameraUri
-        pendingCameraUri = null // selalu dibersihkan begitu hasil kamera diterima
-        if (uri != null) {
-            // Berhasil: ViewModel memakai foto lalu menghapusnya (release) setelah scan selesai.
-            // Dibatalkan (saved = false): foto sementara (bisa kosong / setengah) langsung dihapus.
-            if (saved) scanViewModel.scan(session, uri) else ReceiptImageLoader.deleteCameraFile(context, uri)
-        }
+        // Jangan gunakan `session` dari komposisi saat callback diterima.
+        // VM memakai UID+sessionId+processNonce dari SavedStateHandle saat launch.
+        scanViewModel.completeCameraLaunch(saved)
     }
-    // Photo Picker: tanpa izin penyimpanan. Android 11 (HP uji) memakai versi
-    // dari Google Play services, atau pemilih file sistem jika tidak tersedia.
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scanViewModel.scan(session, uri.toString())
+        scanViewModel.completeGalleryLaunch(uri?.toString())
     }
 
     Scaffold(
@@ -175,8 +141,6 @@ fun HomeScreen(
             )
         },
         floatingActionButton = {
-            // Tambah & scan hanya saat data akun ini sudah siap (UID pemilik pasti).
-            // Susunan sama dengan Flutter: tombol scan (putih) di atas tombol + (14dp).
             if (ready != null) {
                 Column(horizontalAlignment = Alignment.End) {
                     FloatingActionButton(
@@ -184,17 +148,13 @@ fun HomeScreen(
                         containerColor = AppColors.CardWhite,
                         contentColor = AppColors.SlateBlue,
                         elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 2.dp),
-                    ) {
-                        Icon(Icons.Outlined.DocumentScanner, contentDescription = "Scan Struk")
-                    }
+                    ) { Icon(Icons.Outlined.DocumentScanner, contentDescription = "Scan Struk") }
                     Spacer(Modifier.height(14.dp))
                     FloatingActionButton(
                         onClick = { formTarget = NEW_TRANSACTION },
                         containerColor = AppColors.SlateBlue,
                         contentColor = AppColors.White,
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Tambah Transaksi")
-                    }
+                    ) { Icon(Icons.Rounded.Add, contentDescription = "Tambah Transaksi") }
                 }
             }
         },
@@ -205,8 +165,6 @@ fun HomeScreen(
             is TransactionListState.Error -> DashboardError(state.message, viewModel::retryLoading, contentModifier)
             is TransactionListState.Ready -> PullToRefreshBox(
                 isRefreshing = isRefreshing,
-                // Bukan animasi palsu: memasang ulang listener Firestore (tanpa listener
-                // ganda) dan selesai saat data dari listener baru masuk.
                 onRefresh = viewModel::refresh,
                 modifier = contentModifier.fillMaxSize(),
             ) {
@@ -220,21 +178,14 @@ fun HomeScreen(
         }
     }
 
-    // ---------------- Form tambah / edit
-    // Dipasang selama ada target dan sesi ini aktif — TIDAK bergantung pada
-    // state Ready. Jika listener sempat Loading/Error (sesi sama), form, draf, dan
-    // permintaan yang ditunggu tetap ada. Jika sesi berganti, formTarget (di-key
-    // sesi) direset dan seluruh draf ikut hilang.
+    // Form tambah dan edit tetap dibuka dari data sesi saat ini.
     val target = formTarget
     if (target != null && state != TransactionListState.NoUser) {
         val targetId = target.takeUnless { it == NEW_TRANSACTION || it == NEW_FROM_SCAN }
-        // key(target): form tambah biasa dan form dari scan tidak pernah berbagi draf.
         key(target) {
             TransactionFormSheet(
                 owner = session,
                 targetId = targetId,
-                // Dicari dari daftar SAAT INI (bisa null saat sedang dihapus / Loading);
-                // form tetap memakai targetId & drafnya sendiri.
                 existing = targetId?.let { id -> ready?.items?.firstOrNull { it.id == id } },
                 listLoaded = ready != null,
                 viewModel = viewModel,
@@ -248,42 +199,51 @@ fun HomeScreen(
         }
     }
 
-    // ---------------- Scan Struk (Tahap 7)
     if (showScanSource) {
         ScanSourceSheet(
             onCamera = {
                 showScanSource = false
                 var uriString: String? = null
+                var launchRegistered = false
                 try {
                     val uri = ReceiptImageLoader.newCameraUri(context)
                     uriString = uri.toString()
-                    pendingCameraUri = uriString
-                    takePicture.launch(uri)
+                    launchRegistered = scanViewModel.beginCameraLaunch(session, uriString)
+                    if (launchRegistered) {
+                        takePicture.launch(uri)
+                    } else {
+                        localScanError = MSG_CAMERA_FAILED
+                    }
                 } catch (e: ActivityNotFoundException) {
-                    // Tidak ada aplikasi kamera.
-                    pendingCameraUri = null
-                    uriString?.let { ReceiptImageLoader.deleteCameraFile(context, it) }
+                    if (launchRegistered) scanViewModel.abortCameraLaunch()
+                    else uriString?.let { ReceiptImageLoader.deleteCameraFile(context, it) }
                     localScanError = MSG_NO_CAMERA
                 } catch (e: RuntimeException) {
-                    // FileProvider / sistem menolak (IllegalArgumentException, SecurityException, ...):
-                    // jangan crash, bersihkan, beri tahu pengguna.
-                    pendingCameraUri = null
-                    uriString?.let { ReceiptImageLoader.deleteCameraFile(context, it) }
+                    if (launchRegistered) scanViewModel.abortCameraLaunch()
+                    else uriString?.let { ReceiptImageLoader.deleteCameraFile(context, it) }
                     localScanError = MSG_CAMERA_FAILED
                 }
             },
             onGallery = {
                 showScanSource = false
-                pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                if (scanViewModel.beginGalleryLaunch(session)) {
+                    try {
+                        pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    } catch (e: RuntimeException) {
+                        scanViewModel.abortGalleryLaunch()
+                        localScanError = MSG_CAMERA_FAILED
+                    }
+                } else {
+                    localScanError = MSG_CAMERA_FAILED
+                }
             },
             onDismiss = { showScanSource = false },
         )
     }
+
     when (val scan = scanState) {
         is ReceiptScanState.Scanning -> ScanProgressDialog(onCancel = scanViewModel::cancel)
         is ReceiptScanState.Scanned -> {
-            // Form dibuka saat data akun siap dan belum ada form lain terbuka.
-            // Hasil langsung "dipakai" (consume) supaya tidak membuka form dua kali.
             if (ready != null && formTarget == null) {
                 LaunchedEffect(scan) {
                     scanPrefill = scan.receipt
@@ -321,7 +281,6 @@ fun HomeScreen(
         )
     }
 
-    // ---------------- Hapus dari tekan-lama
     val deleteId = deleteTargetId
     if (deleteId != null) {
         val item = ready?.items?.firstOrNull { it.id == deleteId }
@@ -330,13 +289,9 @@ fun HomeScreen(
         } else {
             DeleteTransactionDialog(
                 title = item.title,
-                // Tombol Hapus nonaktif selama operasi tulis lain berjalan.
                 isBusy = isSaving,
                 onConfirm = {
                     deleteTargetId = null
-                    // Terikat ke sesi data yang ditampilkan. Jika tidak bisa dimulai
-                    // (sesi berganti / masih sibuk), ViewModel mengirim pesan
-                    // Snackbar sehingga aksi tidak diabaikan diam-diam.
                     viewModel.deleteTransaction(ready.owner, item.id)
                 },
                 onDismiss = { deleteTargetId = null },
@@ -344,7 +299,6 @@ fun HomeScreen(
         }
     }
 
-    // ---------------- Lembar akun
     if (showAccount) {
         AccountSheet(
             user = user,
@@ -371,11 +325,7 @@ fun HomeScreen(
     }
 }
 
-/**
- * Isi dashboard saat data siap. Riwayat dibuat SATU LazyColumn (header bulan
- * + transaksi berselang-seling), sama dengan alasan Flutter memakai satu
- * `SliverList` yang malas: riwayat panjang tidak dibangun sekaligus.
- */
+/** Riwayat satu LazyColumn, kartu grafik dan indikator tetap memakai komponen lama. */
 @Composable
 private fun DashboardContent(
     ready: TransactionListState.Ready,
@@ -386,18 +336,11 @@ private fun DashboardContent(
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        // 160dp di bawah (Tahap 7): ruang untuk DUA tombol — scan 56dp + jarak 14dp
-        // + tambah 56dp + margin 16dp = 142dp, ditambah 18dp sisa, supaya
-        // transaksi terakhir tidak tertutup tombol. (Tahap 5: 96dp untuk satu tombol.)
         contentPadding = PaddingValues(bottom = 160.dp),
     ) {
         item(key = "balance") {
             BalanceCard(ready.summary, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
         }
-        // Tahap 6: kartu "Ringkasan Keuangan" (grafik), dari state Ready yang SAMA
-        // dengan kartu saldo. Saat riwayat masih kosong kartu tidak ditampilkan:
-        // grafiknya hanya akan berisi "belum ada data", dan ajakan + kucing
-        // di bawah sudah menjelaskan keadaan itu.
         if (ready.items.isNotEmpty()) {
             item(key = "chart") {
                 SummaryChartCard(

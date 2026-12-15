@@ -566,7 +566,11 @@ class TransactionViewModel(
         trackedWrites.update { it + (tracked.operationId to tracked) }
         result.invokeOnCompletion { cause -> onWriteFinished(tracked, cause) }
         try {
-            val confirmed = withTimeoutOrNull(writeTimeoutMs) {
+            val confirmed = withTimeoutOrNull(
+                if (operation == WriteOperation.ADD)
+                    minOf(writeTimeoutMs, 3_000L)
+                else writeTimeoutMs
+            ) {
                 try {
                     result.await()
                 } catch (e: CancellationException) {
@@ -821,7 +825,7 @@ class TransactionViewModel(
         const val OUTCOME_GRACE_MS = 1_000L
 
         const val MSG_PENDING =
-            "Tersimpan di HP, menunggu konfirmasi server. Akan dikirim otomatis saat online."
+            "Transaksi menunggu sinkronisasi. Data akan dikirim otomatis saat koneksi tersedia."
         const val MSG_SYNC_TIMEOUT =
             "Belum semua perubahan terkirim (kemungkinan offline). Perubahan tetap tersimpan di HP."
         const val MSG_SYNC_DONE = "Semua perubahan sudah dikonfirmasi server."

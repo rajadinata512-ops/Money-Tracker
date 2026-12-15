@@ -1,6 +1,12 @@
 package com.example.moneytracker.ui.home
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -56,7 +63,7 @@ import com.example.moneytracker.viewmodel.PendingWriteStatus
 
 /**
  * Lembar "Akun" yang dibuka dari ikon profil di dashboard (padanan
- * `ProfileSheet` Flutter). Isinya dipindah dari layar sementara Tahap 3–4
+ * `ProfileSheet` Flutter). Isinya dipindah dari layar sementara Tahap 3â€“4
  * (`HomePlaceholderScreen`, sudah dihapus): status akun, tombol Daftar/Masuk
  * untuk tamu, Keluar dengan konfirmasi + peringatan perubahan tertunda.
  *
@@ -66,7 +73,8 @@ import com.example.moneytracker.viewmodel.PendingWriteStatus
  * (B05). Nama file tetap `AccountSheet.kt` (rencana Tahap 1:
  * `ui/profile/ProfileSheet.kt`) supaya tidak ada file yang harus dihapus.
  *
- * [extraContent] = halaman diagnostik transaksi (isi nyata hanya di build debug).
+ * [extraContent] = akses pemulihan transfer tamu. Alat pengujian tetap
+ * berada pada source set debug namun tidak dipanggil dalam UI akun.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,15 +94,11 @@ fun AccountSheet(
     // Di-key dengan SESI: dialog tidak terbawa ke akun lain maupun ke sesi login berikutnya.
     var showLogoutDialog by rememberSaveable(user.sessionKey) { mutableStateOf(false) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = AppColors.OffWhite,
-    ) {
+    // ACCOUNT_SWIPE_V8
+    AccountSwipePanel(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -104,10 +108,10 @@ fun AccountSheet(
 
             if (user.isAnonymous) {
                 InfoNote(
-                    "Transaksi akun tamu disimpan di Cloud Firestore berdasarkan UID anonymous di atas. " +
-                        "Jika keluar atau ganti HP tanpa mendaftar, akun tamu ini tidak bisa dibuka lagi.\n\n" +
-                        "• Belum punya akun: Daftar — UID dan data tamu tetap.\n" +
-                        "• Sudah punya akun: Masuk — transaksi tamu bisa disalin ke akun itu.",
+                    "Anda memakai akun tamu. Jika keluar atau berganti HP sebelum " +
+                        "mendaftar, akses ke transaksi tamu mungkin tidak bisa dipulihkan. " +
+                        "Daftar mempertahankan akun dan data ini, masuk ke akun lain " +
+                        "memerlukan proses penyalinan transaksi yang aman.",
                 )
                 Button(
                     onClick = onRegisterClick,
@@ -128,8 +132,8 @@ fun AccountSheet(
                 }
             }
 
-            extraContent()
-
+            // Tombol Keluar dipindahkan ke atas agar tidak terkubur di bawah
+            // panel diagnostik panjang atau detail teknis.
             Button(
                 onClick = { showLogoutDialog = true },
                 enabled = !isBusy,
@@ -148,6 +152,12 @@ fun AccountSheet(
                     ButtonContent(Icons.AutoMirrored.Rounded.Logout, "Keluar")
                 }
             }
+
+            // Bagian pemulihan ditampilkan hanya untuk akun yang bisa menjadi tujuan
+            // transfer. Isi lambda dari root hanya aksi cek/pemulihan, BUKAN diagnostik.
+            // Status transfer tanpa verifikasi dinilai belum diketahui: akses tidak disembunyikan.
+            if (!user.isAnonymous) extraContent()
+
         }
     }
 
@@ -177,43 +187,44 @@ private fun AccountCard(user: SessionUser) {
         shape = RoundedCornerShape(AppRadius.Card),
         colors = CardDefaults.cardColors(containerColor = AppColors.CardWhite),
     ) {
-        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             Box(
-                modifier = Modifier
-                    .size(52.dp)
+                modifier = Modifier.size(68.dp)
                     .background(AppColors.SlateBlue.copy(alpha = 0.12f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 val initial = ProfileLabels.avatarInitial(user)
                 if (initial == null) {
-                    Icon(Icons.Rounded.Person, contentDescription = null, tint = AppColors.SlateBlue, modifier = Modifier.size(28.dp))
+                    Icon(Icons.Rounded.Person, contentDescription = null,
+                        tint = AppColors.SlateBlue, modifier = Modifier.size(32.dp))
                 } else {
-                    Text(initial, color = AppColors.SlateBlue, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(initial, color = AppColors.SlateBlue, fontSize = 27.sp, fontWeight = FontWeight.Bold)
                 }
             }
-            Spacer(Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                ProfileLabels.accountTitle(user),
+                color = AppColors.DarkNavy,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            ProfileLabels.secondaryEmail(user)?.let { email ->
                 Text(
-                    ProfileLabels.accountTitle(user),
-                    color = AppColors.DarkNavy,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                ProfileLabels.secondaryEmail(user)?.let { email ->
-                    Text(email, color = AppColors.DarkNavy.copy(alpha = 0.85f), fontSize = 13.sp)
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Metode login: ${signInMethodLabel(user)}",
-                    color = AppColors.DarkNavy.copy(alpha = 0.85f),
-                    fontSize = 12.sp,
-                )
-                Text(
-                    "UID: ${shortUid(user.uid)}",
-                    color = AppColors.DarkNavy.copy(alpha = 0.85f),
-                    fontSize = 12.sp,
+                    email, color = AppColors.DarkNavy.copy(alpha = 0.72f), fontSize = 13.sp,
+                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
                 )
             }
+            Text(
+                if (user.isAnonymous) "Akun Tamu" else "Akun Terdaftar",
+                color = AppColors.SlateBlue,
+                fontSize = 12.sp,
+            )
         }
     }
 }
@@ -311,23 +322,3 @@ private fun LogoutDialog(
         },
     )
 }
-
-
-private fun signInMethodLabel(user: SessionUser): String {
-    if (user.isAnonymous) return "Tamu (anonymous)"
-    val hasPassword = SessionUser.PROVIDER_PASSWORD in user.providerIds
-    val hasGoogle = SessionUser.PROVIDER_GOOGLE in user.providerIds
-    return when {
-        hasPassword && hasGoogle -> "Email & password + Google"
-        hasGoogle -> "Google"
-        hasPassword -> "Email & password"
-        else -> "-"
-    }
-}
-
-/**
- * UID dipendekkan (6 karakter awal + 4 akhir) — cukup untuk mencocokkan
- * dengan Firebase Console saat pengujian tanpa menampilkan UID utuh.
- */
-private fun shortUid(uid: String): String =
-    if (uid.length <= 10) uid else "${uid.take(6)}…${uid.takeLast(4)}"

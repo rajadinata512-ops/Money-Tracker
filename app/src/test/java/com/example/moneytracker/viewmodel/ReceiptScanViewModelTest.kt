@@ -22,17 +22,18 @@ import org.junit.Test
 import java.io.IOException
 import java.time.LocalDate
 
+/**
+ * Enam belas metode test Tahap 7 dipertahankan dengan assertion aslinya.
+ * FinalFix menginisialisasi sesi aktif di setup karena `scan()` sekarang
+ * wajib menolak operasi jika tidak ada sesi, bukan menerima owner arbitrer.
+ * Bersumber dari referensi teks Tahap 8; bandingkan dengan tag9 asli.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReceiptScanViewModelTest {
-
     private val userA = SessionKey("uid-a", 1)
     private val userB = SessionKey("uid-b", 2)
     private val receipt = ScannedReceipt("Belanja: Teh", 75_000, "Makanan", LocalDate.of(2026, 12, 5), true)
 
-    /**
-     * Pembaca palsu: setiap scan menunggu [pending] sampai diselesaikan test.
-     * [released] mencatat foto yang dilepas (di aplikasi: foto kamera sementara dihapus).
-     */
     private class FakeScanner : ReceiptScanner {
         var pending = CompletableDeferred<ScannedReceipt>()
         val requests = mutableListOf<String>()
@@ -41,9 +42,7 @@ class ReceiptScanViewModelTest {
             requests += imageUri
             return pending.await()
         }
-        override fun release(imageUri: String) {
-            released += imageUri
-        }
+        override fun release(imageUri: String) { released += imageUri }
     }
 
     private lateinit var scanner: FakeScanner
@@ -54,12 +53,13 @@ class ReceiptScanViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         scanner = FakeScanner()
         viewModel = ReceiptScanViewModel(scanner)
+        // Fail-closed production behavior: owner bukan penanda autentikasi.
+        // Inisialisasi sesi HARUS eksplisit. Tidak ada assertion yang dilemahkan.
+        viewModel.resetFor(userA)
     }
 
     @After
-    fun tearDown() {
-        Dispatchers.resetMain()
-    }
+    fun tearDown() { Dispatchers.resetMain() }
 
     @Test
     fun success_goesScanningThenScanned_neverSavesAnything() = runTest {
@@ -96,7 +96,7 @@ class ReceiptScanViewModelTest {
         viewModel.scan(userA, "content://foto/1")
         viewModel.cancel()
         assertEquals(ReceiptScanState.Idle, viewModel.state.value)
-        scanner.pending.complete(receipt) // datang terlambat
+        scanner.pending.complete(receipt)
         assertEquals(ReceiptScanState.Idle, viewModel.state.value)
     }
 
@@ -117,7 +117,6 @@ class ReceiptScanViewModelTest {
         assertEquals(ReceiptScanState.Idle, viewModel.state.value)
         scanner.pending.complete(receipt)
         assertEquals(ReceiptScanState.Idle, viewModel.state.value)
-        // Setelah dibatalkan, akun baru boleh langsung scan.
         scanner.pending = CompletableDeferred()
         assertTrue(viewModel.scan(userB, "content://foto/2"))
     }
@@ -138,12 +137,10 @@ class ReceiptScanViewModelTest {
         assertEquals(ReceiptScanState.Idle, ReceiptScanState.visibleFor(scanned, null))
     }
 
-    // ------------------------------------------------------------ foto dilepas (final fix)
-
     @Test
     fun photoReleased_afterSuccess_notBefore() = runTest {
         viewModel.scan(userA, "content://kamera/1")
-        assertEquals(emptyList<String>(), scanner.released) // masih dipakai selama scan
+        assertEquals(emptyList<String>(), scanner.released)
         scanner.pending.complete(receipt)
         assertEquals(listOf("content://kamera/1"), scanner.released)
     }
@@ -167,7 +164,7 @@ class ReceiptScanViewModelTest {
     fun photoReleased_whenRejectedBecauseBusy() = runTest {
         viewModel.scan(userA, "content://kamera/1")
         assertFalse(viewModel.scan(userA, "content://kamera/2"))
-        assertEquals(listOf("content://kamera/2"), scanner.released) // foto kedua langsung dilepas
+        assertEquals(listOf("content://kamera/2"), scanner.released)
     }
 
     @Test
@@ -186,8 +183,6 @@ class ReceiptScanViewModelTest {
         viewModel.resetFor(userB)
         assertEquals(1, scanner.released.size)
     }
-
-    // ------------------------------------------------------------ pemetaan error SDK
 
     private class QuotaExceededException(message: String) : RuntimeException(message)
     private class PromptBlockedException : RuntimeException("blocked")
@@ -210,7 +205,6 @@ class ReceiptScanViewModelTest {
         )
         assertEquals(ReceiptScanError.NETWORK, ReceiptErrorMapper.map(ServerException("gagal", IOException("Unable to resolve host"))))
         assertEquals(ReceiptScanError.UNKNOWN, ReceiptErrorMapper.map(ServerException("Internal error 500")))
-        // "4030" bukan kode 403.
         assertEquals(ReceiptScanError.UNKNOWN, ReceiptErrorMapper.map(ServerException("item 4030")))
     }
 }

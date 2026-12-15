@@ -14,7 +14,7 @@ class DashboardTextsTest {
     @Test
     fun countedPending_isShown() {
         assertEquals(
-            listOf("2 perubahan menunggu konfirmasi server."),
+            listOf("2 perubahan menunggu penyimpanan online. Akan dilanjutkan otomatis saat internet tersedia."),
             syncStatusParts(isFromCache = false, pendingCount = 2, hasUncountedPending = false),
         )
     }
@@ -24,7 +24,7 @@ class DashboardTextsTest {
     fun uncountedPending_isStillShown() {
         val parts = syncStatusParts(isFromCache = false, pendingCount = 0, hasUncountedPending = true)
         assertEquals(1, parts.size)
-        assertTrue(parts.single().contains("menunggu konfirmasi server"))
+        assertTrue(parts.single().contains("menunggu penyimpanan online"))
     }
 
     @Test

@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // =====================================================================
-// Firestore Security Rules — Money Tracker (Android native, Tahap 2)
+// Firestore Security Rules â€” Money Tracker (Android native, Tahap 2)
 //
 // File ini TIDAK ter-deploy otomatis. Rules baru berlaku hanya jika
 // pemilik project menyalinnya sendiri ke Firebase Console
@@ -33,7 +33,9 @@ service cloud.firestore {
     //                  (_buildTitle Flutter); 100 memberi ruang judul manual.
     // - 50 karakter  : batas nama kategori custom.
     function isValidTransaction(data) {
-      return data.keys().hasOnly(['title', 'amount', 'date', 'type', 'category'])
+      return data.keys().hasOnly(['title', 'amount', 'date', 'type', 'category', 'note'])
+        && (!data.keys().hasAny(['note']) ||
+            (data.note is string && data.note.size() <= 3000))
         && data.keys().hasAll(['title', 'amount', 'date', 'type', 'category'])
         && data.title is string
         && data.title.size() > 0
@@ -49,7 +51,7 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      // Dokumen induk users/{uid} (tidak menyimpan transaksi) — sama
+      // Dokumen induk users/{uid} (tidak menyimpan transaksi) â€” sama
       // seperti aturan Flutter lama: hanya pemiliknya.
       allow read, write: if isOwner(userId);
 

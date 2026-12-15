@@ -57,11 +57,15 @@ fun AppSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier)
             snackbarData = data,
             shape = RoundedCornerShape(AppRadius.Field),
             containerColor = when (kind) {
-                MessageKind.SUCCESS -> AppColors.Income
-                MessageKind.ERROR -> AppColors.Expense
-                MessageKind.INFO -> AppColors.DarkNavy
+                MessageKind.SUCCESS -> androidx.compose.ui.graphics.Color(0xFFD5E9DF)
+                MessageKind.ERROR -> androidx.compose.ui.graphics.Color(0xFFF8DEDF)
+                MessageKind.INFO -> androidx.compose.ui.graphics.Color(0xFFCCDCE8)
             },
-            contentColor = AppColors.White,
+            contentColor = when (kind) {
+                MessageKind.SUCCESS -> androidx.compose.ui.graphics.Color(0xFF28664D)
+                MessageKind.ERROR -> androidx.compose.ui.graphics.Color(0xFFA33340)
+                MessageKind.INFO -> androidx.compose.ui.graphics.Color(0xFF354F65)
+            },
         )
     }
 }

@@ -102,7 +102,7 @@ class FinancialChartTest {
     // --------------------------------------------- halaman 2: kategori
 
     @Test
-    fun categories_topThreePlusOthers_sortedByAmount() {
+    fun categories_allNames_sortedByAmount() {
         val data = FinancialChart.expenseByCategory(
             listOf(
                 expense("Makanan", 50_000), expense("Makanan", 30_000), // 80.000
@@ -113,14 +113,14 @@ class FinancialChartTest {
                 income(1_000_000), // pemasukan tidak ikut
             ),
         )
-        assertEquals(listOf("Makanan", "bensin", "Belanja", "Lainnya"), labels(data))
-        assertEquals(listOf(80_000L, 60_000L, 40_000L, 15_000L), amounts(data))
-        assertTrue(data.slices.last().isOthers)
+        assertEquals(listOf("Makanan", "Bensin", "Belanja", "Hiburan", "Tagihan"), labels(data))
+        assertEquals(listOf(80_000L, 60_000L, 40_000L, 10_000L, 5_000L), amounts(data))
+        assertFalse(data.slices.any { it.isOthers })
         assertEquals(100, data.slices.sumOf { it.percent })
     }
 
     @Test
-    fun categories_lainnyaIsLargest_staysInTopThree_andRestMergesIntoIt() {
+    fun categories_legacyLainnya_staysSeparate() {
         val data = FinancialChart.expenseByCategory(
             listOf(
                 expense("Lainnya", 90_000),
@@ -132,14 +132,14 @@ class FinancialChartTest {
         )
         // 3 teratas dari SEMUA kategori asli: Lainnya 90.000, Makanan 50.000, Belanja 40.000.
         // Sisa (Tagihan 30.000 + Hiburan 10.000 = 40.000) digabung ke "Lainnya" di posisinya.
-        assertEquals(listOf("Lainnya", "Makanan", "Belanja"), labels(data))
-        assertEquals(listOf(130_000L, 50_000L, 40_000L), amounts(data))
+        assertEquals(listOf("Lainnya", "Makanan", "Belanja", "Tagihan", "Hiburan"), labels(data))
+        assertEquals(listOf(90_000L, 50_000L, 40_000L, 30_000L, 10_000L), amounts(data))
         assertEquals(1, data.slices.count { it.label == "Lainnya" })
         assertEquals(220_000L, data.slices.sumOf { it.amount })
     }
 
     @Test
-    fun categories_lainnyaOutsideTopThree_isMergedIntoLastOthers() {
+    fun categories_legacyLainnyaOutsideTopThree_staysSeparate() {
         val data = FinancialChart.expenseByCategory(
             listOf(
                 expense("Makanan", 50_000), expense("Belanja", 40_000), expense("Tagihan", 30_000),
@@ -147,8 +147,8 @@ class FinancialChartTest {
                 expense("Hiburan", 10_000),
             ),
         )
-        assertEquals(listOf("Makanan", "Belanja", "Tagihan", "Lainnya"), labels(data))
-        assertEquals(15_000L, data.slices.last().amount)
+        assertEquals(listOf("Makanan", "Belanja", "Tagihan", "Hiburan", "Lainnya"), labels(data))
+        assertEquals(5_000L, data.slices.last().amount)
         assertEquals(1, data.slices.count { it.label == "Lainnya" })
     }
 
@@ -162,11 +162,11 @@ class FinancialChartTest {
     }
 
     @Test
-    fun categories_manyCategories_maxFourSegments_totalPreserved() {
+    fun categories_manyCategories_allSegments_totalPreserved() {
         val names = listOf("A", "B", "C", "D", "E", "F", "G", "H")
         val items = names.mapIndexed { i, name -> expense(name, (100 - i * 10).toLong()) }
         val data = FinancialChart.expenseByCategory(items)
-        assertEquals(4, data.slices.size)
+        assertEquals(8, data.slices.size)
         assertEquals(items.sumOf { it.amount }, data.slices.sumOf { it.amount })
         assertEquals(100, data.slices.sumOf { it.percent })
     }
@@ -186,6 +186,13 @@ class FinancialChartTest {
     }
 
     @Test
+    fun categories_sameNameIgnoringCaseAndSpaces() {
+        val data = FinancialChart.expenseByCategory(listOf(expense("bensin", 15000), expense(" BENSIN ", 20000), expense("Paket   data", 5000), expense("paket data", 10000)))
+        assertEquals(listOf("Bensin", "Paket data"), labels(data))
+        assertEquals(listOf(35000L, 15000L), amounts(data))
+    }
+
+    @Test
     fun categories_trimAndBlankName() {
         val data = FinancialChart.expenseByCategory(listOf(expense(" Makanan ", 10), expense("Makanan", 5), expense("  ", 5)))
         assertEquals(listOf("Makanan", "Lainnya"), labels(data))
@@ -198,13 +205,13 @@ class FinancialChartTest {
         val data = FinancialChart.expenseByCategory(
             listOf(
                 expense("A", big), expense("B", big), expense("C", big),
-                // Sisa D + E + F = 3 × (MAX / 2) melewati batas Long.
-                expense("D", big), expense("E", big), expense("F", big),
+                // Satu kategori dengan total melebihi batas Long.
+                expense("D", big), expense("d", big), expense(" D ", big),
             ),
         )
         assertTrue(data.isApproximate)
         assertTrue(data.slices.all { it.amount >= 0 })
-        assertEquals(Long.MAX_VALUE, data.slices.last().amount)
+        assertEquals(Long.MAX_VALUE, data.slices.first().amount)
         assertTrue(FinancialChart.fractions(data.slices).all { it.isFinite() && it >= 0f })
         assertEquals(100, data.slices.sumOf { it.percent })
     }
@@ -247,8 +254,8 @@ class FinancialChartTest {
                 expense("Hiburan", 10_000), expense("Tagihan", 5_000),
             ),
         )
-        assertEquals(listOf("Makanan", "Transportasi", "Belanja", "Lainnya"), labels(data))
-        assertEquals(listOf(37, 30, 22, 11), percents(data))
-        assertEquals(15_000L, data.slices.last().amount)
+        assertEquals(listOf("Makanan", "Transportasi", "Belanja", "Hiburan", "Tagihan"), labels(data))
+        assertEquals(listOf(37, 30, 22, 7, 4), percents(data))
+        assertEquals(5_000L, data.slices.last().amount)
     }
 }

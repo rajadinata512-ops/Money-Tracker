@@ -9,9 +9,9 @@ package com.example.moneytracker.ui.home
  *   dilaporkan supaya data tidak dianggap sudah tersinkron.
  */
 fun syncStatusParts(isFromCache: Boolean, pendingCount: Int, hasUncountedPending: Boolean): List<String> = buildList {
-    if (isFromCache) add("Menampilkan data yang tersimpan di HP (offline / belum tersambung server).")
+    if (isFromCache) add("Menampilkan data terakhir di HP Anda.")
     when {
-        pendingCount > 0 -> add("$pendingCount perubahan menunggu konfirmasi server.")
-        hasUncountedPending -> add("Ada perubahan yang masih menunggu konfirmasi server.")
+        pendingCount > 0 -> add("$pendingCount perubahan menunggu penyimpanan online. Akan dilanjutkan otomatis saat internet tersedia.")
+        hasUncountedPending -> add("Ada perubahan yang masih menunggu penyimpanan online. Akan dilanjutkan otomatis saat internet tersedia.")
     }
 }

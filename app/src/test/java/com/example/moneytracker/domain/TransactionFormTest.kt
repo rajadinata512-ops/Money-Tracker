@@ -33,7 +33,7 @@ class TransactionFormTest {
         assertEquals(TransactionForm.OTHER_CATEGORY, input.selectedCategory)
         assertEquals("bensin", input.customCategory)
         assertEquals("20000", input.amountDigits)
-        assertEquals("bensin", TransactionForm.resolvedCategory(input))
+        assertEquals("Bensin", TransactionForm.resolvedCategory(input))
     }
 
     @Test
@@ -50,13 +50,17 @@ class TransactionFormTest {
         val other = TransactionForm.initial(existing("bensin"), now)
         val switched = TransactionForm.changeType(other, TransactionType.INCOME)
         assertEquals(TransactionForm.OTHER_CATEGORY, switched.selectedCategory)
-        assertEquals("bensin", TransactionForm.resolvedCategory(switched))
+        assertEquals("Bensin", TransactionForm.resolvedCategory(switched))
     }
 
     @Test
-    fun otherChipWithEmptyText_savesLainnya() {
+    fun otherChipWithEmptyText_requiresName() {
         val input = TransactionForm.initial(null, now).copy(selectedCategory = "Lainnya", customCategory = "   ")
-        assertEquals("Lainnya", TransactionForm.resolvedCategory(input))
+        assertEquals("", TransactionForm.resolvedCategory(input))
+        assertEquals("Isi nama kategori terlebih dahulu", TransactionForm.validate(input).category)
+        assertEquals("Isi nama kategori terlebih dahulu", TransactionForm.validate(input.copy(customCategory = "LAINNYA")).category)
+        assertEquals("Bensin", TransactionForm.resolvedCategory(input.copy(customCategory = "  BENSIN  ")))
+        assertEquals("Paket data", TransactionForm.resolvedCategory(input.copy(customCategory = " PAKET   DATA ")))
     }
 
     @Test

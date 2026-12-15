@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,7 +45,7 @@ import com.example.moneytracker.ui.theme.AppColors
 import com.example.moneytracker.ui.theme.AppRadius
 
 /**
- * Pilihan sumber foto — padanan `_ScanSourceSheet` Flutter (judul, keterangan,
+ * Pilihan sumber foto â€” padanan `_ScanSourceSheet` Flutter (judul, keterangan,
  * "Ambil Foto" dan "Pilih dari Galeri"; teks disalin dari Flutter).
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -63,14 +64,14 @@ fun ScanSourceSheet(
             Text("Scan Struk", color = AppColors.DarkNavy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Foto struk belanja, AI akan bantu isi form transaksi otomatis.",
+                "Foto atau pilih struk belanja untuk mencatat transaksi secara otomatis.",
                 color = AppColors.DarkNavy.copy(alpha = 0.8f),
                 fontSize = 13.sp,
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                "Foto struk akan dikirim melalui Firebase AI Logic untuk diproses oleh Gemini. " +
-                    "Hindari foto berisi informasi pribadi sensitif. Periksa hasilnya sebelum menyimpan transaksi.",
+                "Foto diproses secara online. " +
+                    "Hindari foto yang memuat data pribadi dan periksa hasil scan sebelum menyimpan transaksi.",
                 color = AppColors.DarkNavy.copy(alpha = 0.85f),
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
@@ -104,7 +105,7 @@ private fun SourceOption(icon: ImageVector, label: String, onClick: () -> Unit) 
 }
 
 /**
- * Dialog "AI sedang membaca struk..." — padanan `_showScanningDialog` Flutter.
+ * Dialog "Sedang membaca struk..." â€” padanan `_showScanningDialog` Flutter.
  * Tidak tertutup oleh tombol back / sentuhan di luar (sama dengan Flutter
  * `canPop: false`), tetapi diberi tombol **Batal** supaya pengguna tidak
  * terjebak saat jaringan lambat (Flutter tidak punya).
@@ -125,7 +126,7 @@ fun ScanProgressDialog(onCancel: () -> Unit) {
             CircularProgressIndicator(color = AppColors.SlateBlue)
             Spacer(Modifier.height(20.dp))
             Text(
-                "AI sedang membaca struk...",
+                "Sedang membaca struk...",
                 color = AppColors.DarkNavy,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -133,7 +134,7 @@ fun ScanProgressDialog(onCancel: () -> Unit) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "Biasanya cuma beberapa detik.",
+                "Mohon tunggu sebentar.",
                 color = AppColors.DarkNavy.copy(alpha = 0.55f),
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,
@@ -158,7 +159,7 @@ fun ScanErrorDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = AppColors.CardWhite,
-        title = { Text("Scan struk gagal", color = AppColors.DarkNavy, fontWeight = FontWeight.Bold) },
+        title = { Text("Struk tidak berhasil dibaca", color = AppColors.DarkNavy, fontWeight = FontWeight.Bold) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(message, color = AppColors.DarkNavy.copy(alpha = 0.85f)) } },
         confirmButton = { TextButton(onClick = onRetry) { Text("Coba Lagi", color = AppColors.SlateBlue) } },
         dismissButton = { TextButton(onClick = onManual) { Text("Isi Manual", color = AppColors.DarkNavy) } },
@@ -166,8 +167,8 @@ fun ScanErrorDialog(
 }
 
 /**
- * Banner di form yang diisi dari struk — padanan banner Flutter
- * "Diisi otomatis dari struk — periksa dulu sebelum disimpan."
+ * Banner di form yang diisi dari struk â€” padanan banner Flutter
+ * "Diisi otomatis dari struk â€” periksa dulu sebelum disimpan."
  * [dateMissing]: tambahan Tahap 7 (B18) jika tanggal struk tidak terbaca.
  */
 @Composable
@@ -186,7 +187,7 @@ fun ScanPrefillBanner(dateMissing: Boolean, modifier: Modifier = Modifier) {
         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = AppColors.SlateBlue, modifier = Modifier.size(18.dp))
         Column {
             Text(
-                "Diisi otomatis dari struk — periksa dulu sebelum disimpan.",
+                "Diisi otomatis dari struk â€” periksa dulu sebelum disimpan.",
                 color = AppColors.DarkNavy.copy(alpha = 0.85f),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,

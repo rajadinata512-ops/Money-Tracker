@@ -79,7 +79,8 @@ fun BalanceCard(summary: FinancialSummary, modifier: Modifier = Modifier) {
             .background(Brush.linearGradient(listOf(AppColors.SlateBlue, AppColors.DarkNavy)), shape)
             .padding(24.dp),
     ) {
-        Text("Total Saldo", color = AppColors.White.copy(alpha = 0.8f), fontSize = 14.sp)
+        Text(if (summary.isNegative) "Total Saldo • Defisit" else "Total Saldo",
+            color = AppColors.White.copy(alpha = 0.8f), fontSize = 14.sp)
         Spacer(Modifier.height(6.dp))
         AutoShrinkText(
             text = RupiahFormatter.format(summary.balance),
@@ -379,20 +380,27 @@ fun EmptyHistory(modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 24.dp),
+            .padding(top = 8.dp, bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Image(
-            painter = painterResource(R.drawable.cat_pointing),
-            contentDescription = null,
-            modifier = Modifier.size(210.dp),
-        )
-        Spacer(Modifier.height(12.dp))
         Text(
             "Belum ada transaksi.\nTekan tombol + untuk menambah.",
             color = AppColors.DarkNavy.copy(alpha = 0.55f),
             textAlign = TextAlign.Center,
         )
+        Spacer(Modifier.height(10.dp))
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.cat_pointing),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(188.dp)
+                    .padding(end = 22.dp),
+            )
+        }
     }
 }
 

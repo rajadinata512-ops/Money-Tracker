@@ -96,6 +96,7 @@ class AuthViewModel(
                 if (currentRecoverySession != session) {
                     currentRecoverySession = session
                     suppressedRecoverySession = null
+                    _uiState.update { it.copy(manualRecoveryChecking = false, manualRecoveryMessage = null) }
                 }
                 recoveryGate.onSession(user?.uid)
                 if (user != null) sessionPreferences.markHadSession()
@@ -482,7 +483,10 @@ class AuthViewModel(
     /** Dapat dipanggil dari lembar Akun tanpa restart aplikasi. */
     fun checkPendingTransfer() {
         val user = authRepository.currentUser ?: return
-        if (user.isAnonymous) return
+        if (user.isAnonymous || _uiState.value.busy != null ||
+            _uiState.value.manualRecoveryChecking || _uiState.value.pendingGuestTransfer != null
+        ) return
+        _uiState.update { it.copy(manualRecoveryChecking = true, manualRecoveryMessage = null) }
         suppressedRecoverySession = null
         recoveryGate.request(user.uid, manual = true)
         drainPendingTransferCheck()
@@ -509,8 +513,19 @@ class AuthViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (recoveryGate.isCurrent(ticket, authRepository.currentUser?.uid, _uiState.value.busy != null)) {
-                    showError("Pemeriksaan salinan transfer gagal. Coba lagi dari menu Akun.")
+                val active = authRepository.currentUser
+                if (active != null && active.sessionKey == expectedSession) {
+                    if (_uiState.value.busy != null) {
+                        recoveryGate.defer(ticket)
+                    } else if (recoveryGate.isCurrent(ticket, active.uid, false)) {
+                        val text = "Pemeriksaan pemulihan gagal. Silakan coba lagi."
+                        if (ticket.manual) {
+                            _uiState.update { it.copy(manualRecoveryChecking = false,
+                                manualRecoveryMessage = UiMessage(text, MessageKind.ERROR)) }
+                        } else {
+                            showError("Pemeriksaan salinan transfer gagal. Coba lagi dari menu Akun.")
+                        }
+                    }
                 }
                 return@launch
             }
@@ -526,8 +541,20 @@ class AuthViewModel(
             if (_uiState.value.pendingGuestTransfer != null ||
                 suppressedRecoverySession == active.sessionKey
             ) return@launch
-            if (ticket.manual && lookup == com.example.moneytracker.data.repository.PendingTransferLookup.None) {
-                showInfo("Tidak ada penyalinan tamu tertunda untuk akun ini.")
+            if (ticket.manual) {
+                if (lookup == com.example.moneytracker.data.repository.PendingTransferLookup.None) {
+                    _uiState.update { it.copy(manualRecoveryChecking = false,
+                        manualRecoveryMessage = UiMessage(
+                            "Tidak ada transaksi yang dipulihkan. Tidak ada transaksi tertunda untuk akun ini.",
+                            MessageKind.INFO,
+                        )) }
+                } else {
+                    val effect = GuestTransferUiPolicy.afterLookup(lookup, user.uid, user.isAnonymous)
+                    // Pertahankan dialog pemulihan, tetapi jangan kirim hasil cek manual ke Snackbar.
+                    applyTransferEffect(effect.copy(message = null))
+                    _uiState.update { it.copy(manualRecoveryChecking = false,
+                        manualRecoveryMessage = effect.message) }
+                }
             } else {
                 applyTransferEffect(GuestTransferUiPolicy.afterLookup(lookup, user.uid, user.isAnonymous))
             }
@@ -538,7 +565,8 @@ class AuthViewModel(
         when (val dialog = effect.dialog) {
             PendingDialogChange.Keep -> Unit
             PendingDialogChange.Close -> _uiState.update { it.copy(pendingGuestTransfer = null) }
-            is PendingDialogChange.Show -> _uiState.update { it.copy(pendingGuestTransfer = dialog.ui) }
+            is PendingDialogChange.Show -> _uiState.update { it.copy(pendingGuestTransfer = dialog.ui,
+                manualRecoveryChecking = false, manualRecoveryMessage = null) }
         }
         effect.message?.let { _messages.trySend(it) }
     }
@@ -585,7 +613,7 @@ class AuthViewModel(
         _uiState.update { it.copy(pendingGuestSwitch = null, forgotPasswordEmail = null) }
         runAction(BusyAction.LOGOUT) {
             authRepository.signOut()
-            showInfo("Anda telah keluar.")
+            showSuccess("Anda berhasil keluar.")
         }
     }
 

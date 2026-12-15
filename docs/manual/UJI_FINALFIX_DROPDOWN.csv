@@ -1,0 +1,9 @@
+﻿ID Pengujian,Fitur,Prasyarat,Langkah pengujian,Hasil yang diharapkan,Hasil aktual,Status,Catatan
+FFX-01,Pemilih bulan,Akun uji siap di riwayat bulan Desember 2026,Ketuk Pilih Tanggal > Bulan > Juni,Dropdown berisi 12 pilihan; buka/pilih tanpa crash; setelah Tampilkan label Juni 2026 muncul,,Belum diuji,
+FFX-02,Pemilih tanggal,Pilih Juni 2026,Buka Tanggal / hari; pilih tanggal 29; terapkan,"Daftar 0..30 (0=semua), tanggal 29 dipilih; tidak ada crash",,Belum diuji,
+FFX-03,Bulan dengan 31 hari,Pilih Juli 2026,Buka Tanggal / hari; pilih 31,"Tanggal 31 tersedia, tidak hilang atau berubah sendiri",,Belum diuji,
+FFX-04,Pergantian tahun,Pilih 29 Februari 2024,Buka dialog tahun dan pilih 2025,Hari tidak valid dinormalkan menjadi Semua tanggal; tidak crash,,Belum diuji,
+FFX-05,Daftar tahun panjang,Punya histori tahun 2010–2026,Buka Tahun; scroll menuju 2010; pilih 2010,"Dialog tahun terpisah, LazyColumn tinggi terbatas, responsif dan dapat ditutup",,Belum diuji,
+FFX-06,Ukuran layar dan font,Perangkat lebar 320dp; font skala 200%,Buka tanggal/bulan/tahun; scroll dan terapkan,"Dialog tidak memotong tombol utama, pilihan dapat disentuh dan terbaca",,Belum diuji,
+FFX-07,Rotasi/perubahan konfigurasi,Pilih tahun & bulan namun jangan terapkan,Buka pemilih tahun; rotasi; kembali ke dialog filter,Tahun dan bulan sementara tetap konsisten; tidak ada dua dialog bertumpuk,,Belum diuji,
+FFX-08,Regresi filter dan saldo,Akun mempunyai transaksi beberapa bulan,Pilih tanggal; kembali Semua tanggal; bandingkan saldo/grafik,"Riwayat berubah sesuai filter, saldo dan donut global tidak berubah",,Belum diuji,

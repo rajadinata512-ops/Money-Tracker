@@ -1,85 +1,250 @@
-# Money Tracker — Android Native Kotlin
+# Money Tracker
 
-Aplikasi pencatat pemasukan dan pengeluaran pribadi dengan Firebase Authentication, Cloud Firestore, grafik keuangan, pemindaian struk berbantuan Firebase AI Logic/Gemini, serta alur pemindahan transaksi akun tamu.
+Money Tracker adalah aplikasi pencatatan keuangan pribadi berbasis Android yang membantu pengguna mengelola pemasukan, pengeluaran, dan anggaran bulanan. Aplikasi ini dikembangkan menggunakan Kotlin dan Jetpack Compose dengan tampilan yang sederhana agar mudah digunakan dalam aktivitas sehari-hari.
 
-> **Status Tahap 10 FinalFix:** kandidat patch Kotlin camera/session + dokumentasi, **belum** lulus build asli/perangkat. Audit berbasis referensi terbatas — bukan pernyataan siap rilis. Dokumen ini disusun dari patch Tahap 8–10 yang tersedia serta referensi tekstual source Native/Flutter. **Source lengkap tag `tahap-9` tidak tersedia dalam lingkungan audit ini**. Laporan build Tahap 9 lulus berasal dari keterangan pemilik project dan **tidak dijalankan ulang di sini**. Jangan mengganti dokumen README proyek asli tanpa membandingkan isinya.
+Selain pencatatan transaksi secara manual, Money Tracker menyediakan fitur scan struk berbantuan AI untuk mempermudah pencatatan pengeluaran tanpa harus memasukkan seluruh informasi secara manual.
 
-## Tujuan migrasi
+## Fitur Aplikasi
 
-Mengalihkan aplikasi Flutter/Dart ke Android native Kotlin + Jetpack Compose sambil menjaga struktur Firestore, fitur, dan identitas visual Money Tracker. Flutter lama dipakai **hanya sebagai referensi**, bukan runtime atau dependency Android native.
+### Autentikasi dan Pengelolaan Akun
 
-## Fitur utama yang dilaporkan tersedia
+- Login menggunakan email dan password.
+- Login menggunakan akun Google.
+- Registrasi dengan konfirmasi password.
+- Pemulihan password.
+- Penggunaan aplikasi sebagai akun tamu.
+- Pemindahan transaksi dari akun tamu ke akun terdaftar.
+- Pemeriksaan pemulihan transaksi.
 
-- Login email/password, Google Sign-In, mode anonim, pemulihan kata sandi, account linking.
-- CRUD transaksi per UID dan ringkasan saldo/pemasukan/pengeluaran dalam Rupiah.
-- Dashboard, daftar transaksi bulanan, dua donut chart, top tiga kategori + Lainnya, worm page indicator, maskot kucing.
-- Kamera/galeri untuk scan struk; AI membantu mengisi form, **tidak langsung menyimpan transaksi**.
-- Profil, logout, transfer transaksi tamu ke akun dengan checkpoint terenkripsi dan pemulihan terkontrol.
+### Pencatatan Transaksi
 
-Status tiap fitur perlu dikonfirmasi melalui **pengujian perangkat dan integrasi** pada baseline tag `tahap-9`.
+- Menambahkan transaksi pemasukan dan pengeluaran.
+- Mengubah dan menghapus transaksi.
+- Menentukan kategori, tanggal, dan catatan transaksi.
+- Membuat kategori sesuai kebutuhan pengguna.
+- Mengelompokkan transaksi dengan kategori yang sama.
+- Mencari transaksi berdasarkan kategori.
+- Menampilkan transaksi berdasarkan tanggal tertentu.
 
-## Teknologi & arsitektur
+### Dashboard dan Ringkasan Keuangan
 
-Kotlin, Jetpack Compose/Material 3, MVVM, ViewModel/StateFlow, coroutines, Firebase Authentication, Cloud Firestore, Firebase AI Logic, Firebase App Check, Android Keystore, AES-256-GCM. Dependency dan versi aktual **wajib dibaca dari project tag `tahap-9`**, bukan ditebak dari referensi lama.
+- Menampilkan total saldo, pemasukan, dan pengeluaran.
+- Menghitung perubahan saldo secara otomatis.
+- Menampilkan saldo negatif ketika pengeluaran melebihi pemasukan.
+- Menampilkan grafik penggunaan pemasukan.
+- Menampilkan grafik pengeluaran berdasarkan kategori.
+- Menampilkan riwayat transaksi berdasarkan bulan.
 
-Alur umum: **Compose UI → ViewModel → Repository/Domain → Firebase/penyimpanan lokal**. Kunci sesi `SessionKey` mencegah tampilan state akun lama setelah perpindahan. Lihat `docs/ARCHITECTURE.md`.
+### Scan Struk
 
-## Struktur project yang perlu dicocokkan
+Fitur scan struk menggunakan Gemini melalui Firebase AI Logic untuk membantu membaca informasi pada struk belanja.
+
+Pengguna dapat mengambil foto secara langsung melalui kamera atau memilih gambar dari galeri. Hasil pembacaan digunakan untuk mengisi informasi transaksi, seperti:
+
+- Judul transaksi.
+- Nominal pengeluaran.
+- Kategori transaksi.
+- Tanggal transaksi.
+- Rincian pembelian.
+
+Pengguna dapat memeriksa dan mengubah hasil pembacaan sebelum menyimpan transaksi.
+
+Aplikasi juga dilengkapi dengan pendeteksian struk duplikat untuk mengurangi risiko pencatatan transaksi yang sama secara berulang.
+
+### Anggaran Bulanan
+
+Pengguna dapat menentukan batas pengeluaran berdasarkan bulan dan tahun yang dipilih.
+
+Aplikasi menampilkan jumlah pengeluaran, persentase penggunaan anggaran, dan sisa anggaran. Indikator warna akan berubah ketika pengeluaran mendekati atau melebihi batas yang telah ditentukan.
+
+Anggaran disimpan secara lokal pada perangkat dan dipisahkan berdasarkan akun pengguna.
+
+### Ekspor Laporan Keuangan
+
+Riwayat transaksi dapat disimpan dalam dua format:
+
+- PDF (.pdf)
+- Microsoft Excel (.xlsx)
+
+Pengguna dapat memilih laporan berdasarkan bulan tertentu atau seluruh transaksi.
+
+Laporan memuat informasi tanggal, judul transaksi, kategori, jenis transaksi, nominal, dan ringkasan keuangan.
+
+### Penggunaan Tanpa Internet
+
+Money Tracker mendukung pencatatan transaksi manual tanpa koneksi internet.
+
+Perubahan transaksi dapat disimpan secara lokal dan disinkronkan kembali ketika koneksi internet tersedia. Aplikasi akan memberikan pemberitahuan apabila terdapat perubahan yang masih menunggu penyimpanan secara online.
+
+Koneksi internet tetap diperlukan untuk fitur scan struk menggunakan AI.
+
+## Teknologi yang Digunakan
+
+| Teknologi | Kegunaan |
+| --- | --- |
+| Kotlin | Bahasa pemrograman utama |
+| Jetpack Compose | Pengembangan antarmuka aplikasi |
+| Material 3 | Komponen dan desain antarmuka |
+| MVVM | Arsitektur aplikasi |
+| ViewModel | Pengelolaan state aplikasi |
+| StateFlow | Pengelolaan perubahan data |
+| Kotlin Coroutines | Pemrosesan asynchronous |
+| Firebase Authentication | Autentikasi pengguna |
+| Cloud Firestore | Penyimpanan data transaksi |
+| Firebase AI Logic | Integrasi pemindaian struk |
+| Gemini | Pemrosesan informasi pada gambar struk |
+| Firebase App Check | Perlindungan akses layanan Firebase |
+| Android Keystore | Perlindungan kunci enkripsi |
+
+## Arsitektur Aplikasi
+
+Money Tracker menggunakan arsitektur Model-View-ViewModel (MVVM) untuk memisahkan antarmuka, logika bisnis, dan pengelolaan data.
 
 ```text
-app/
-  src/main/java/com/example/moneytracker/
-    data/        # model, local, remote, repository
-    domain/      # aturan bisnis dan transfer
-    ui/          # layar Compose dan tema
-    viewmodel/   # state dan event UI
-  src/debug/     # provider App Check debug
-  src/release/   # provider App Check Play Integrity
-  src/test/      # unit tests
-  src/androidTest/ # instrumentation tests
-docs/
-  migrasi/
+Jetpack Compose (UI)
+        |
+        v
+    ViewModel
+        |
+        v
+Repository / Domain
+        |
+        v
+Firebase / Local Storage
 ```
 
-Daftar di atas menggambarkan referensi kode yang diperiksa; **bukan inventaris terverifikasi penuh dari tag 9**.
+Pemisahan tersebut bertujuan untuk mempermudah pengembangan, pengujian, dan pemeliharaan aplikasi.
 
-## Persyaratan dan konfigurasi Firebase
+## Struktur Project
 
-1. Buka project Android Studio **versi tag `tahap-9`** yang telah digunakan pemilik project; cadangkan salinannya.
-2. Gunakan Gradle wrapper, versi JDK, dan Android SDK **yang telah ditentukan project**. Jangan mengganti dependency agar sekadar cocok dengan referensi dokumentasi.
-3. Siapkan konfigurasi Firebase untuk `com.example.moneytracker` melalui prosedur resmi project. `google-services.json` tidak disertakan dalam paket dokumentasi ini; jangan unggah ke saluran publik tanpa pertimbangan.
-4. Aktifkan provider Auth yang dipakai project dan validasi Firestore Rules pada **Firebase Emulator** sebelum mempertimbangkan production.
-5. Pastikan App Check debug/release benar-benar terpisah; jangan bagikan token debug.
-6. Pastikan model Gemini yang dipilih memang tersedia untuk backend Firebase AI Logic yang dipakai, tanpa mengganti model tanpa kebutuhan.
+```text
+MoneyTracker/
+├── app/
+│   └── src/
+│       ├── main/
+│       │   └── java/com/example/moneytracker/
+│       │       ├── data/
+│       │       │   ├── model/
+│       │       │   ├── local/
+│       │       │   ├── remote/
+│       │       │   └── repository/
+│       │       ├── domain/
+│       │       ├── ui/
+│       │       └── viewmodel/
+│       ├── debug/
+│       ├── release/
+│       ├── test/
+│       └── androidTest/
+├── docs/
+├── gradle/
+├── firestore.rules
+├── build.gradle.kts
+├── settings.gradle.kts
+└── README.md
+```
 
-## Menjalankan & menguji (Windows PowerShell)
+## Cara Menjalankan Project
 
-Dari root project yang benar, setelah Firebase test environment siap:
+### Persyaratan
+
+- Android Studio.
+- Java Development Kit (JDK) yang sesuai dengan konfigurasi project.
+- Android SDK.
+- Perangkat Android atau emulator.
+- Project Firebase.
+
+### Instalasi
+
+1. Clone repository ini.
+2. Buka folder project menggunakan Android Studio.
+3. Tunggu proses Gradle Sync selesai.
+4. Hubungkan project dengan Firebase.
+5. Tambahkan file `google-services.json` pada folder `app`.
+6. Aktifkan Firebase Authentication dan Cloud Firestore.
+7. Konfigurasikan Firebase AI Logic dan App Check.
+8. Hubungkan perangkat Android atau jalankan emulator.
+9. Tekan tombol Run pada Android Studio.
+
+## Konfigurasi Firebase
+
+Layanan Firebase yang digunakan pada aplikasi ini meliputi:
+
+- Firebase Authentication.
+- Cloud Firestore.
+- Firebase AI Logic.
+- Firebase App Check.
+
+Pastikan metode autentikasi Email/Password, Google, dan Anonymous telah diaktifkan sesuai kebutuhan aplikasi.
+
+Firestore Security Rules tersedia pada file `firestore.rules`. Aturan tersebut perlu diperiksa dan diterapkan pada project Firebase yang digunakan.
+
+Konfigurasi Firebase, token debug, dan kredensial pribadi harus dikelola dengan aman.
+
+## Build dan Pengujian
+
+Jalankan perintah berikut melalui terminal pada folder utama project.
+
+### Build aplikasi
 
 ```powershell
-.\gradlew.bat testDebugUnitTest --rerun-tasks
 .\gradlew.bat assembleDebug
+```
+
+### Unit testing
+
+```powershell
+.\gradlew.bat testDebugUnitTest
+```
+
+### Pemeriksaan kode
+
+```powershell
 .\gradlew.bat lintDebug
+```
+
+### Instrumentation testing
+
+```powershell
 .\gradlew.bat connectedDebugAndroidTest
 ```
 
-`connectedDebugAndroidTest` memerlukan perangkat/emulator tersambung. Perintah di atas **adalah panduan**, bukan hasil yang sudah diverifikasi pada audit ini.
+Instrumentation testing memerlukan perangkat Android atau emulator yang terhubung.
 
-Untuk kandidat release, periksa `docs/RELEASE_CHECKLIST.md` sebelum `assembleRelease` atau `bundleRelease`. Build unsigned **bukan** rilis siap distribusi.
+## Keamanan dan Privasi
 
-## Batasan yang diketahui
+Money Tracker menggunakan Firebase Authentication untuk mengelola identitas pengguna dan Firestore Security Rules untuk membatasi akses data transaksi berdasarkan akun.
 
-- `REVIEW_REQUIRED`: ID transfer yang *attempted* tetapi belum terkonfirmasi **tidak direplay otomatis**. Ini melindungi transaksi yang sengaja dihapus, tetapi sebagian salinan dapat memerlukan peninjauan manual berbasis bukti server.
-- Validasi integrasi Firebase, Rules, lifecycle, emulator, perangkat fisik Samsung SM-A805F, privasi, dan signing **masih terbuka**.
-- Inventaris file serta perubahan lokal pada tag 9 belum dapat disamakan dengan arsip referensi Tahap 8 dan kit Tahap 9 sebelumnya.
+Pada fitur scan struk, gambar diproses menggunakan layanan AI secara online. Pengguna disarankan untuk tidak menggunakan gambar yang memuat informasi pribadi atau informasi sensitif.
 
-Lihat `docs/migrasi/TAHAP_10_FINALISASI.md` dan `docs/TESTING.md` untuk temuan dan bukti.
+Hasil pembacaan AI perlu diperiksa kembali sebelum transaksi disimpan karena ketepatan pembacaan dapat dipengaruhi oleh kualitas gambar.
 
-## Kontribusi / perubahan project
+## Pengembangan Aplikasi
 
-Ikuti kebijakan kontribusi dan branching milik pemilik repository. Paket dokumentasi ini **tidak** melakukan Git checkout, commit, push, tag, merge, deploy Firebase, atau publikasi Play Store. Untuk isu keamanan, lihat `docs/SECURITY.md`.
+Money Tracker awalnya dikembangkan menggunakan Flutter, kemudian dimigrasikan menjadi aplikasi Android native menggunakan Kotlin dan Jetpack Compose.
 
+Migrasi dilakukan dengan mempertahankan konsep aplikasi, struktur penyimpanan data, dan identitas visual, disertai pengembangan fitur serta penyempurnaan antarmuka.
 
-### Catatan FinalFix scan struk
+Beberapa pengembangan yang dilakukan meliputi:
 
-Perbaikan tambahan: validasi dimensi JPEG, pengikatan ActivityResult berdasarkan sesi asal (SavedStateHandle), dan pembersihan foto sementara yang dapat diulang setelah delete gagal. File sumber penuh tersedia di ZIP Tahap10 FinalFix; **kompatibilitas terhadap checkout tag9 harus diverifikasi** sebelum menimpa file. Uji instrumentasi Android untuk gambar valid/rusak/kosong/besar tersedia, tetapi belum dijalankan.
+- Penyempurnaan autentikasi dan pengelolaan akun.
+- Perbaikan pemindahan transaksi akun tamu.
+- Pengembangan pemindaian struk berbantuan AI.
+- Pencegahan transaksi struk duplikat.
+- Penyempurnaan grafik keuangan.
+- Penambahan kategori kustom.
+- Pencarian dan filter transaksi.
+- Penambahan anggaran bulanan.
+- Ekspor laporan PDF dan Excel.
+- Penyempurnaan UI dan UX.
+
+## Status Project
+
+Project berada pada tahap finalisasi pengembangan dan pengujian.
+
+Pengujian integrasi Firebase, keamanan data, kompatibilitas perangkat, dan konfigurasi release tetap diperlukan sebelum aplikasi didistribusikan secara resmi.
+
+Dokumentasi pengembangan dan pengujian tersedia pada folder `docs/`.
+
+---
+
+Money Tracker — Catat keuangan, pahami pengeluaran, dan kelola anggaran dengan lebih mudah.

@@ -169,31 +169,34 @@ fun GuestSwitchDialog(
     // Di-key dengan UID dan tujuan: keputusan tidak menyeberang ke akun lain.
     var copyGuestData by rememberSaveable(guestUid, targetLabel) { mutableStateOf(true) }
     val willCopy = canCopy && copyGuestData
-    val countText = guestTransactionCount?.let { "$it transaksi tamu (perkiraan layar)" }
-        ?: "transaksi tamu (jumlah belum diverifikasi server)"
+    // Angka layar bisa dari cache; selalu periksa server sebelum menyalin.
+    // Angka nol bukan bukti bahwa akun Tamu tidak memiliki transaksi.
+    val copyLabel = when {
+        guestTransactionCount == 0 -> "Salin transaksi tamu jika ada"
+        guestTransactionCount == null -> "Periksa dan salin transaksi tamu"
+        else -> "Salin transaksi tamu ke akun tujuan"
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = AppColors.OffWhite,
         shape = RoundedCornerShape(AppRadius.Tile),
         title = {
-            Text("Tinggalkan akun Tamu?", color = AppColors.DarkNavy, fontWeight = FontWeight.Bold)
+            Text("Beralih dari akun tamu?", color = AppColors.DarkNavy, fontWeight = FontWeight.Bold)
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    "Anda sedang memakai akun Tamu. Transaksi tamu tersimpan di Cloud Firestore " +
-                        "berdasarkan UID anonymous akun tamu ini, dan akun tamu tidak bisa dibuka lagi " +
-                        "setelah Anda masuk ke $targetLabel.",
+                    "Anda akan masuk ke $targetLabel. " +
+                        "Setelah masuk, akun tamu ini tidak bisa dibuka kembali.",
                     color = AppColors.DarkNavy.copy(alpha = 0.8f),
                     fontSize = 14.sp,
                 )
                 if (!copyAllowed) {
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        "Akun Google ini tidak menyediakan email atau identitas tujuan yang " +
-                            "dapat diverifikasi sebelum login. Masuk & Salin tidak diizinkan, " +
-                            "agar transfer tidak salah dikaitkan dengan akun lain.",
+                        "Akun Google tujuan belum dapat dipastikan. " +
+                            "Untuk keamanan, transaksi tamu tidak bisa disalin ke akun ini.",
                         color = AppColors.Expense,
                         fontSize = 13.sp,
                     )
@@ -217,7 +220,7 @@ fun GuestSwitchDialog(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "Salin $countText ke akun ini",
+                            copyLabel,
                             color = AppColors.DarkNavy,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -227,24 +230,23 @@ fun GuestSwitchDialog(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     if (willCopy) {
-                        "Salinan hanya dibuat setelah server memastikan seluruh transaksi Tamu " +
-                            "sudah tersinkron. Transfer memerlukan internet; jika koneksi gagal, " +
-                            "akun Tamu tidak ditinggalkan dan Anda dapat mencoba lagi."
+                        "Penyalinan memerlukan internet. Jika pemeriksaan transaksi gagal, " +
+                            "Anda tetap berada di akun tamu dan bisa mencoba lagi."
                     } else if (!copyAllowed) {
-                        "Jika memilih Tetap Masuk, transaksi tamu TIDAK ikut pindah dan " +
-                            "mungkin tidak bisa diakses lagi setelah UID akun berubah."
+                        "Jika masuk tanpa menyalin, transaksi tamu tidak ikut pindah " +
+                            "dan mungkin tidak bisa diakses lagi."
                     } else if (canCopy) {
-                        "Transaksi tamu TIDAK ikut pindah dan tidak bisa diakses lagi."
+                        "Jika tidak disalin, transaksi tamu tidak ikut pindah dan tidak bisa diakses lagi."
                     } else {
-                        "Jumlah transaksi Tamu belum dipastikan dari server. Masuk tanpa menyalin dapat membuat data Tamu " +
-                            "tidak bisa diakses lagi."
+                        "Jumlah transaksi tamu belum bisa dipastikan. Jika masuk tanpa menyalin, " +
+                            "data tamu mungkin tidak bisa diakses lagi."
                     },
                     color = if (willCopy || !canCopy) AppColors.DarkNavy.copy(alpha = 0.8f) else AppColors.Expense,
                     fontSize = 13.sp,
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Ingin membuat akun BARU? Pilih Batal lalu \"Daftar\" — data tamu ikut tanpa perlu disalin.",
+                    "Ingin membuat akun baru? Pilih Batal, lalu Daftar agar transaksi tamu tetap tersimpan.",
                     color = AppColors.DarkNavy.copy(alpha = 0.85f),
                     fontSize = 12.sp,
                 )
@@ -265,7 +267,7 @@ fun GuestSwitchDialog(
         confirmButton = {
             TextButton(onClick = { onConfirm(willCopy) }) {
                 Text(
-                    if (willCopy) "Masuk & Salin" else "Tetap Masuk",
+                    if (willCopy) "Masuk & Salin" else "Masuk tanpa salin",
                     color = if (willCopy) AppColors.SlateBlue else AppColors.Expense,
                     fontWeight = FontWeight.SemiBold,
                 )

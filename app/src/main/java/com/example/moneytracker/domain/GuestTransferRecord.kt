@@ -93,6 +93,7 @@ object GuestTransferCodec {
                     "nano" to item.draft.date.nano.toLong(),
                     "type" to item.draft.type.firestoreValue,
                     "category" to item.draft.category,
+                    "note" to item.draft.note,
                 )
             },
         )
@@ -123,6 +124,7 @@ object GuestTransferCodec {
                     type = TransactionType.fromFirestore(item["type"] as? String)
                         ?: throw IllegalArgumentException("type rusak"),
                     category = item["category"] as? String ?: throw IllegalArgumentException("category hilang"),
+                    note = (item["note"] as? String).orEmpty(),
                 ),
             )
         }

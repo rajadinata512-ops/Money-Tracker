@@ -31,3 +31,10 @@ firebase-debug.log
 firestore-debug.log
 ui-debug.log
 .firebase/
+
+# Local backup and development files
+*.backup_*
+*.bak
+*.log
+.idea/
+local.properties

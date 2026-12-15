@@ -38,7 +38,6 @@ import com.example.moneytracker.ui.auth.LoginScreen
 import com.example.moneytracker.ui.auth.PendingGuestTransferDialog
 import com.example.moneytracker.ui.components.AppSnackbarHost
 import com.example.moneytracker.ui.components.AppSnackbarVisuals
-import com.example.moneytracker.ui.diagnostics.TransactionDiagnostics
 import com.example.moneytracker.ui.home.HomeScreen
 import com.example.moneytracker.ui.theme.AppColors
 import com.example.moneytracker.viewmodel.AuthState
@@ -253,16 +252,65 @@ private fun LoggedInContent(
                 if (!user.isAnonymous) {
                     // Tahap 8: pengguna dapat membuka kembali pemulihan yang
                     // dipilih "Nanti" tanpa harus restart aplikasi.
+                    var showManualRecoveryResult by remember(user.sessionKey) { mutableStateOf(false) }
                     OutlinedButton(
-                        onClick = viewModel::checkPendingTransfer,
-                        enabled = uiState.busy == null,
+                        onClick = {
+                            showManualRecoveryResult = true
+                            viewModel.checkPendingTransfer()
+                        },
+                        enabled = uiState.busy == null && !uiState.manualRecoveryChecking,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) { Text("Periksa Transfer Tamu Tertunda", textAlign = TextAlign.Center) }
+                    ) {
+                        Text(
+                            if (uiState.manualRecoveryChecking) "Memeriksa Pemulihan..."
+                            else if (uiState.pendingGuestTransfer != null) "Selesaikan Transfer"
+                            else "Periksa Pemulihan Transaksi",
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    if (showManualRecoveryResult && !uiState.manualRecoveryChecking) {
+                        uiState.manualRecoveryMessage?.let { result ->
+                            val isEmpty = result.text.startsWith(
+                                "Tidak ada transaksi yang dipulihkan."
+                            )
+
+                            val statusColor = when {
+                                result.kind == com.example.moneytracker.viewmodel.MessageKind.ERROR ->
+                                    AppColors.Expense
+                                isEmpty || result.kind == com.example.moneytracker.viewmodel.MessageKind.SUCCESS ->
+                                    AppColors.Income
+                                else -> AppColors.SlateBlue
+                            }
+
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                                color = statusColor.copy(alpha = 0.14f),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    statusColor.copy(alpha = 0.25f)
+                                ),
+                            ) {
+                                Text(
+                                    text = if (isEmpty)
+                                        "Tidak ada transaksi yang dipulihkan."
+                                    else result.text,
+                                    modifier = Modifier.padding(14.dp),
+                                    color = androidx.compose.ui.graphics.lerp(
+                                        statusColor,
+                                        AppColors.DarkNavy,
+                                        0.40f
+                                    ),
+                                    fontSize = 13.sp,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                                    lineHeight = 20.sp,
+                                )
+                            }
+                        }
+                    }
                 }
-                // Diagnostik transaksi: isi nyata hanya di build debug
-                // (app/src/debug); di build release fungsi ini kosong.
-                // expectedSession = sesi (UID + nomor sesi) yang ditampilkan layar ini.
-                TransactionDiagnostics(viewModel = transactionViewModel, expectedSession = user.sessionKey)
+                // Panel diagnostik tidak dipasang di profil, termasuk build debug.
+                // Kode source set debug/release dan seluruh unit test tetap ada.
             },
         )
     }

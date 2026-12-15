@@ -69,6 +69,7 @@ object GuestTransferPlan {
                 date = transaction.date,
                 type = transaction.type,
                 category = transaction.category,
+                note = transaction.note,
             )
             val valid = TransactionValidator.validateDocumentId(transaction.id) == null &&
                 TransactionValidator.validate(draft) == null &&

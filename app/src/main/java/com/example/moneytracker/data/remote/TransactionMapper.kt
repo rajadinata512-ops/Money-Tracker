@@ -9,34 +9,13 @@ import com.google.firebase.Timestamp
 import java.time.Instant
 import java.util.Date
 
-/** Hasil membaca satu dokumen. */
 sealed interface MapResult {
     data class Valid(val transaction: TransactionModel) : MapResult
     data class Skipped(val reason: SkipReason) : MapResult
 }
 
-/**
- * Mengubah isi dokumen Firestore <-> [TransactionModel].
- *
- * Padanan `fromMap` / `toMap` di `transaction_model.dart`. Dibuat sebagai
- * fungsi murni (input Map biasa) supaya bisa diuji tanpa Firebase.
- */
+/** Pemetaan Firestore <-> domain, mempertahankan nominal `Double` bulat Flutter lama. */
 object TransactionMapper {
-
-    /**
-     * Membaca satu dokumen.
-     *
-     * Kompatibel dengan data Flutter lama:
-     * - `amount` Double bernilai bulat (Flutter menyimpan `double`, mis.
-     *   150000.0) dibaca tepat sebagai Long 150000.
-     * - `category` kosong/tidak ada -> "Lainnya" (sama dengan Flutter).
-     * - `title` tidak ada -> "" (sama dengan Flutter).
-     *
-     * Berbeda dari Flutter (disengaja): dokumen yang nominal, tanggal, atau
-     * jenisnya tidak valid DILEWATI dengan alasan ([SkipReason]), tidak
-     * diisi nilai palsu dan TIDAK dibulatkan. Dokumen itu tidak diubah atau
-     * ditulis ulang; ia tetap utuh di Firestore.
-     */
     fun fromFields(id: String, fields: Map<String, Any?>, hasPendingWrites: Boolean = false): MapResult {
         val amount = when (val parsed = parseAmount(fields[FirestorePaths.FIELD_AMOUNT])) {
             is AmountResult.Ok -> parsed.rupiah
@@ -48,8 +27,15 @@ object TransactionMapper {
             ?: return MapResult.Skipped(SkipReason.TYPE_INVALID)
         val title = (fields[FirestorePaths.FIELD_TITLE] as? String).orEmpty()
         val category = (fields[FirestorePaths.FIELD_CATEGORY] as? String)
-            ?.takeIf { it.isNotBlank() }
-            ?: FirestorePaths.DEFAULT_CATEGORY
+            ?.takeIf { it.isNotBlank() } ?: FirestorePaths.DEFAULT_CATEGORY
+        // Note is OPTIONAL, non-financial metadata. Do not hide a valid transaction
+        // (and distort balances) when the server has an unexpected note value.
+        // Never log the value; mark the issue so the edit form can warn the user.
+        val rawNote = fields[FirestorePaths.FIELD_NOTE]
+        val safeNote = (rawNote as? String)?.takeIf {
+            it.length <= TransactionValidator.MAX_NOTE_LENGTH
+        }
+        val invalidNote = rawNote != null && safeNote == null
         return MapResult.Valid(
             TransactionModel(
                 id = id,
@@ -59,37 +45,27 @@ object TransactionMapper {
                 type = type,
                 category = category,
                 hasPendingWrites = hasPendingWrites,
+                note = safeNote.orEmpty(),
+                hasInvalidNote = invalidNote,
             ),
         )
     }
 
-    /**
-     * Isi dokumen untuk ditulis. Tepat 5 field (sesuai `hasOnly` dan
-     * `hasAll` di Security Rules). Tanggal ditulis sebagai `java.util.Date`;
-     * SDK Firestore menyimpannya sebagai tipe Timestamp (sama dengan Flutter).
-     * Nominal ditulis sebagai bilangan bulat; Flutter membacanya sebagai `num`.
-     */
-    fun toFirestoreMap(draft: TransactionDraft): Map<String, Any> = mapOf(
-        FirestorePaths.FIELD_TITLE to draft.title.trim(),
-        FirestorePaths.FIELD_AMOUNT to draft.amount,
-        FirestorePaths.FIELD_DATE to Date.from(draft.date),
-        FirestorePaths.FIELD_TYPE to draft.type.firestoreValue,
-        FirestorePaths.FIELD_CATEGORY to draft.category.trim(),
-    )
+    /** Catatan opsional: transaksi TANPA catatan tetap menggunakan lima field lama. */
+    fun toFirestoreMap(draft: TransactionDraft): Map<String, Any> = buildMap {
+        put(FirestorePaths.FIELD_TITLE, draft.title.trim())
+        put(FirestorePaths.FIELD_AMOUNT, draft.amount)
+        put(FirestorePaths.FIELD_DATE, Date.from(draft.date))
+        put(FirestorePaths.FIELD_TYPE, draft.type.firestoreValue)
+        put(FirestorePaths.FIELD_CATEGORY, draft.category.trim())
+        if (draft.note.isNotBlank()) put(FirestorePaths.FIELD_NOTE, draft.note.trim())
+    }
 
     private sealed interface AmountResult {
         data class Ok(val rupiah: Long) : AmountResult
         data class Invalid(val reason: SkipReason) : AmountResult
     }
 
-    /**
-     * Aturan nominal:
-     * - Long/Int: dipakai langsung.
-     * - Double/Float: harus berhingga dan bulat (tanpa pecahan). Semua nilai
-     *   bulat <= 999.999.999.999 terwakili TEPAT oleh Double (batas presisi
-     *   Double 2^53 ≈ 9 kuadriliun), jadi konversi ke Long tidak mengubah nilai.
-     * - Harus > 0 dan <= [TransactionValidator.MAX_AMOUNT].
-     */
     private fun parseAmount(value: Any?): AmountResult {
         val number = value as? Number ?: return AmountResult.Invalid(SkipReason.AMOUNT_NOT_NUMBER)
         val rupiah: Long = when (number) {

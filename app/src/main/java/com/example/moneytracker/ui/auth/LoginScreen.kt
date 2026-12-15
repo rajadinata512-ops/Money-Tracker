@@ -55,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
@@ -74,24 +75,7 @@ import com.example.moneytracker.ui.theme.AppRadius
 import com.example.moneytracker.ui.theme.MoneyTrackerTheme
 import com.example.moneytracker.viewmodel.BusyAction
 
-/**
- * Halaman Login / Daftar — padanan `login_screen_custom.dart` (Flutter).
- *
- * Susunan sama dengan Flutter: header ikon dompet, judul, field Email &
- * Password berlabel, "Lupa Password?", tombol Login/Daftar, toggle mode,
- * pemisah "atau", tombol Tamu. Tambahan Tahap 3: tombol "Lanjutkan dengan
- * Google" dan tombol kembali saat dibuka oleh pengguna tamu.
- *
- * Layar ini "bodoh": hanya menampilkan state dan meneruskan aksi lewat
- * parameter lambda. Logika ada di AuthViewModel.
- *
- * Asal-usul ukuran (dari Flutter): padding samping 28dp, ikon header 64dp
- * dengan radius 18dp, judul 28sp, jarak header->field 40dp, field radius 14dp,
- * tombol utama tinggi 54dp radius 14dp.
- *
- * @param isGuestUpgrade `true` jika dibuka oleh pengguna tamu dari dashboard:
- *   tombol "Lanjutkan sebagai Tamu" disembunyikan dan tombol kembali tampil.
- */
+/** Validasi email tampil setelah kolom kehilangan fokus / submit; teks tetap rememberSaveable. */
 @Composable
 fun LoginScreen(
     busy: BusyAction?,
@@ -104,89 +88,79 @@ fun LoginScreen(
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    // rememberSaveable: tetap ada saat layar diputar.
     var isRegisterMode by rememberSaveable { mutableStateOf(startInRegisterMode) }
     var email by rememberSaveable { mutableStateOf("") }
-    // Password sengaja TIDAK rememberSaveable: tidak ikut disimpan ke Bundle.
+    // Password tidak disimpan ke Bundle.
     var password by remember { mutableStateOf("") }
+    var confirmPassword by remember(isRegisterMode) { mutableStateOf("") }
+    var confirmPasswordVisible by remember(isRegisterMode) { mutableStateOf(false) }
+    var confirmationTouched by remember(isRegisterMode) { mutableStateOf(false) }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
-    // Padanan AutovalidateMode.onUserInteraction: error tampil setelah field
-    // disentuh, atau setelah tombol submit ditekan.
-    var emailTouched by rememberSaveable { mutableStateOf(false) }
+    var emailFocusedOnce by rememberSaveable { mutableStateOf(false) }
+    var emailBlurred by rememberSaveable { mutableStateOf(false) }
     var passwordTouched by rememberSaveable { mutableStateOf(false) }
     var submitAttempted by rememberSaveable { mutableStateOf(false) }
 
     val isBusy = busy != null
-    val emailError = if (emailTouched || submitAttempted) AuthValidator.validateEmail(email) else null
+    val emailError = if (emailBlurred || submitAttempted) AuthValidator.validateEmail(email) else null
     val passwordError = if (passwordTouched || submitAttempted) AuthValidator.validatePassword(password) else null
-
     val focusManager = LocalFocusManager.current
     val passwordFocus = remember { FocusRequester() }
+    val confirmationFocus = remember { FocusRequester() }
+    val confirmationError = if (isRegisterMode && (confirmationTouched || submitAttempted)) {
+        when {
+            confirmPassword.isEmpty() -> "Masukkan ulang password."
+            confirmPassword != password -> "Password tidak sama."
+            else -> null
+        }
+    } else null
+    val confirmationMatches = confirmPassword.isNotEmpty() && confirmPassword == password
 
     fun submit() {
         focusManager.clearFocus()
         submitAttempted = true
-        val valid = AuthValidator.validateEmail(email) == null &&
-            AuthValidator.validatePassword(password) == null
-        if (valid) onSubmit(email.trim(), password, isRegisterMode)
+        if (isBusy) return
+        if (isRegisterMode && !confirmationMatches) return
+        if (AuthValidator.validateEmail(email) == null && AuthValidator.validatePassword(password) == null) {
+            onSubmit(email.trim(), password, isRegisterMode)
+        }
     }
 
     Surface(modifier = modifier.fillMaxSize(), color = AppColors.OffWhite) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    // Minimal setinggi layar, supaya konten bisa di tengah
-                    // (padanan ConstrainedBox(minHeight) + IntrinsicHeight Flutter).
-                    .heightIn(min = maxHeight)
-                    .padding(horizontal = 28.dp, vertical = 24.dp),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .heightIn(min = maxHeight).padding(horizontal = 28.dp, vertical = 24.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
-                Header(isRegisterMode = isRegisterMode, isGuestUpgrade = isGuestUpgrade)
+                Header(isRegisterMode, isGuestUpgrade)
                 Spacer(Modifier.height(40.dp))
-
-                LabeledField(label = "Email") {
+                LabeledField("Email") {
                     OutlinedTextField(
                         value = email,
-                        onValueChange = {
-                            email = it
-                            emailTouched = true
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics { contentType = ContentType.EmailAddress },
+                        onValueChange = { email = it },
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { state ->
+                            if (state.isFocused) emailFocusedOnce = true
+                            else if (emailFocusedOnce) emailBlurred = true
+                        }.semantics { contentType = ContentType.EmailAddress },
                         enabled = !isBusy,
                         singleLine = true,
                         placeholder = { Text("nama@email.com", fontSize = 14.sp) },
                         leadingIcon = { FieldIcon(Icons.Outlined.MailOutline) },
                         isError = emailError != null,
-                        supportingText = if (emailError != null) {
-                            { Text(emailError) }
-                        } else {
-                            null
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Email,
-                            imeAction = ImeAction.Next,
-                        ),
+                        supportingText = if (emailError != null) { { Text(emailError) } } else null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
                         keyboardActions = KeyboardActions(onNext = { passwordFocus.requestFocus() }),
                         shape = RoundedCornerShape(AppRadius.Button),
                         colors = loginFieldColors(),
                     )
                 }
                 Spacer(Modifier.height(18.dp))
-
-                LabeledField(label = "Password") {
+                LabeledField("Password") {
                     OutlinedTextField(
                         value = password,
-                        onValueChange = {
-                            password = it
-                            passwordTouched = true
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(passwordFocus)
+                        onValueChange = { password = it; passwordTouched = true },
+                        modifier = Modifier.fillMaxWidth().focusRequester(passwordFocus)
                             .semantics { contentType = ContentType.Password },
                         enabled = !isBusy,
                         singleLine = true,
@@ -195,7 +169,7 @@ fun LoginScreen(
                         trailingIcon = {
                             IconButton(onClick = { passwordVisible = !passwordVisible }, enabled = !isBusy) {
                                 Icon(
-                                    imageVector = if (passwordVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                    if (passwordVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
                                     contentDescription = if (passwordVisible) "Sembunyikan password" else "Tampilkan password",
                                     tint = AppColors.GreyishBlue,
                                     modifier = Modifier.size(20.dp),
@@ -204,21 +178,57 @@ fun LoginScreen(
                         },
                         visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                         isError = passwordError != null,
-                        supportingText = if (passwordError != null) {
-                            { Text(passwordError) }
-                        } else {
-                            null
-                        },
+                        supportingText = if (passwordError != null) { { Text(passwordError) } } else null,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Password,
-                            imeAction = ImeAction.Done,
+                            imeAction = if (isRegisterMode) ImeAction.Next else ImeAction.Done,
                         ),
-                        keyboardActions = KeyboardActions(onDone = { submit() }),
+                        keyboardActions = KeyboardActions(
+                            onNext = { if (isRegisterMode) confirmationFocus.requestFocus() },
+                            onDone = { submit() },
+                        ),
                         shape = RoundedCornerShape(AppRadius.Button),
                         colors = loginFieldColors(),
                     )
                 }
-
+                if (isRegisterMode) {
+                    Spacer(Modifier.height(18.dp))
+                    LabeledField("Konfirmasi Password") {
+                        OutlinedTextField(
+                            value = confirmPassword,
+                            onValueChange = {
+                                confirmPassword = it
+                                confirmationTouched = true
+                            },
+                            modifier = Modifier.fillMaxWidth().focusRequester(confirmationFocus),
+                            enabled = !isBusy,
+                            singleLine = true,
+                            placeholder = { Text("Masukkan ulang password", fontSize = 14.sp) },
+                            leadingIcon = { FieldIcon(Icons.Outlined.Lock) },
+                            trailingIcon = {
+                                IconButton(onClick = { confirmPasswordVisible = !confirmPasswordVisible }, enabled = !isBusy) {
+                                    Icon(
+                                        if (confirmPasswordVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                        contentDescription = if (confirmPasswordVisible) "Sembunyikan konfirmasi password" else "Tampilkan konfirmasi password",
+                                        tint = AppColors.GreyishBlue,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            },
+                            visualTransformation = if (confirmPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            isError = confirmationError != null,
+                            supportingText = when {
+                                confirmationError != null -> { { Text(confirmationError) } }
+                                confirmationMatches -> { { Text("Password sudah cocok.", color = AppColors.Income) } }
+                                else -> null
+                            },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { submit() }),
+                            shape = RoundedCornerShape(AppRadius.Button),
+                            colors = loginFieldColors(),
+                        )
+                    }
+                }
                 if (!isRegisterMode) {
                     Spacer(Modifier.height(4.dp))
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
@@ -227,22 +237,17 @@ fun LoginScreen(
                             enabled = !isBusy,
                             contentPadding = PaddingValues(horizontal = 4.dp),
                         ) {
-                            Text(
-                                "Lupa Password?",
-                                color = AppColors.SlateBlue,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                            Text("Lupa Password?", color = AppColors.SlateBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     Spacer(Modifier.height(12.dp))
                 } else {
                     Spacer(Modifier.height(24.dp))
                 }
-
                 Button(
                     onClick = { submit() },
-                    enabled = !isBusy,
+                    enabled = !isBusy && (!isRegisterMode ||
+                        (confirmationMatches && AuthValidator.validatePassword(password) == null)),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
                     shape = RoundedCornerShape(AppRadius.Button),
                     colors = ButtonDefaults.buttonColors(
@@ -253,49 +258,30 @@ fun LoginScreen(
                     ),
                     elevation = null,
                 ) {
-                    if (busy == BusyAction.EMAIL) {
-                        ButtonSpinner(color = AppColors.White, size = 22)
-                    } else {
-                        Text(
-                            if (isRegisterMode) "Daftar" else "Login",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
+                    if (busy == BusyAction.EMAIL) ButtonSpinner(AppColors.White, 22)
+                    else Text(if (isRegisterMode) "Daftar" else "Login", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                 }
                 Spacer(Modifier.height(12.dp))
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
                 ) {
                     Text(
                         if (isRegisterMode) "Sudah punya akun?" else "Belum punya akun?",
-                        color = AppColors.DarkNavy.copy(alpha = 0.6f),
-                        fontSize = 13.sp,
+                        color = AppColors.DarkNavy.copy(alpha = 0.6f), fontSize = 13.sp,
                     )
                     TextButton(
-                        onClick = {
-                            isRegisterMode = !isRegisterMode
-                            submitAttempted = false
-                        },
+                        onClick = { isRegisterMode = !isRegisterMode; submitAttempted = false },
                         enabled = !isBusy,
                         contentPadding = PaddingValues(horizontal = 6.dp),
                     ) {
-                        Text(
-                            if (isRegisterMode) "Masuk" else "Daftar",
-                            color = AppColors.SlateBlue,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Text(if (isRegisterMode) "Masuk" else "Daftar", color = AppColors.SlateBlue, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-
                 OrDivider()
                 Spacer(Modifier.height(16.dp))
-
                 SecondaryButton(
                     text = "Lanjutkan dengan Google",
                     icon = null,
@@ -303,7 +289,6 @@ fun LoginScreen(
                     enabled = !isBusy,
                     onClick = onGoogleClick,
                 )
-
                 if (!isGuestUpgrade) {
                     Spacer(Modifier.height(12.dp))
                     SecondaryButton(
@@ -314,21 +299,11 @@ fun LoginScreen(
                         onClick = onGuestClick,
                     )
                 }
-                // Konten sedikit di atas tengah (Flutter: Spacer atas 2 : bawah 3).
                 Spacer(Modifier.height(48.dp))
             }
-
             if (onBack != null) {
-                IconButton(
-                    onClick = onBack,
-                    enabled = !isBusy,
-                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Kembali",
-                        tint = AppColors.DarkNavy,
-                    )
+                IconButton(onClick = onBack, enabled = !isBusy, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Kembali", tint = AppColors.DarkNavy)
                 }
             }
         }
@@ -339,40 +314,22 @@ fun LoginScreen(
 private fun Header(isRegisterMode: Boolean, isGuestUpgrade: Boolean) {
     Column {
         Box(
-            modifier = Modifier
-                .size(64.dp)
-                .background(AppColors.SlateBlue.copy(alpha = 0.12f), RoundedCornerShape(18.dp)),
+            Modifier.size(64.dp).background(AppColors.SlateBlue.copy(alpha = 0.12f), RoundedCornerShape(18.dp)),
             contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                Icons.Rounded.AccountBalanceWallet,
-                contentDescription = null,
-                tint = AppColors.SlateBlue,
-                modifier = Modifier.size(32.dp),
-            )
-        }
+        ) { Icon(Icons.Rounded.AccountBalanceWallet, null, tint = AppColors.SlateBlue, modifier = Modifier.size(32.dp)) }
         Spacer(Modifier.height(24.dp))
-        Text(
-            if (isRegisterMode) "Buat Akun Baru" else "Selamat Datang",
-            color = AppColors.DarkNavy,
-            fontSize = 28.sp,
-            fontWeight = FontWeight.Bold,
-        )
+        Text(if (isRegisterMode) "Buat Akun Baru" else "Selamat Datang", color = AppColors.DarkNavy, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
         Text(
             when {
-                isRegisterMode && isGuestUpgrade ->
-                    "Daftarkan akun tamu Anda. Semua transaksi tamu tetap tersimpan di akun baru."
+                isRegisterMode && isGuestUpgrade -> "Daftarkan akun tamu Anda. Semua transaksi tamu tetap tersimpan di akun baru."
                 isRegisterMode -> "Daftar untuk mulai mencatat keuanganmu."
                 else -> "Masuk untuk melanjutkan pencatatan keuanganmu."
-            },
-            color = AppColors.DarkNavy.copy(alpha = 0.6f),
-            fontSize = 14.sp,
+            }, color = AppColors.DarkNavy.copy(alpha = 0.6f), fontSize = 14.sp,
         )
     }
 }
 
-/** Label kecil di atas field (padanan `_LabeledField` Flutter). */
 @Composable
 private fun LabeledField(label: String, content: @Composable () -> Unit) {
     Column {
@@ -384,7 +341,7 @@ private fun LabeledField(label: String, content: @Composable () -> Unit) {
 
 @Composable
 private fun FieldIcon(icon: ImageVector) {
-    Icon(icon, contentDescription = null, tint = AppColors.GreyishBlue, modifier = Modifier.size(20.dp))
+    Icon(icon, null, tint = AppColors.GreyishBlue, modifier = Modifier.size(20.dp))
 }
 
 @Composable
@@ -392,16 +349,14 @@ private fun OrDivider() {
     Row(verticalAlignment = Alignment.CenterVertically) {
         HorizontalDivider(Modifier.weight(1f), color = AppColors.GreyishBlue.copy(alpha = 0.5f))
         Text(
-            "atau",
-            modifier = Modifier.padding(horizontal = 12.dp),
-            color = AppColors.DarkNavy.copy(alpha = 0.5f),
-            fontSize = 12.sp,
+            "atau", modifier = Modifier.padding(horizontal = 12.dp),
+            color = AppColors.DarkNavy.copy(alpha = 0.5f), fontSize = 12.sp,
         )
         HorizontalDivider(Modifier.weight(1f), color = AppColors.GreyishBlue.copy(alpha = 0.5f))
     }
 }
 
-/** Tombol garis tepi (Google & Tamu). Padding vertikal 14dp seperti Flutter. */
+/** Tombol login asli: spinner saat Google atau Tamu sedang diproses. */
 @Composable
 private fun SecondaryButton(
     text: String,
@@ -432,17 +387,9 @@ private fun SecondaryButton(
 
 @Composable
 internal fun ButtonSpinner(color: Color, size: Int) {
-    CircularProgressIndicator(
-        color = color,
-        strokeWidth = 2.5.dp,
-        modifier = Modifier.size(size.dp),
-    )
+    CircularProgressIndicator(color = color, strokeWidth = 2.5.dp, modifier = Modifier.size(size.dp))
 }
 
-/**
- * Warna field login (Flutter `_fieldDecoration`): latar OffWhite, garis
- * GreyishBlue, garis fokus SlateBlue, error memakai merah palet.
- */
 @Composable
 internal fun loginFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
     focusedTextColor = AppColors.DarkNavy,
@@ -467,15 +414,6 @@ internal fun loginFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.col
 @Composable
 private fun LoginScreenPreview() {
     MoneyTrackerTheme {
-        LoginScreen(
-            busy = null,
-            isGuestUpgrade = false,
-            startInRegisterMode = false,
-            onSubmit = { _, _, _ -> },
-            onGoogleClick = {},
-            onGuestClick = {},
-            onForgotPasswordClick = {},
-            onBack = null,
-        )
+        LoginScreen(null, false, false, { _, _, _ -> }, {}, {}, {}, null)
     }
 }

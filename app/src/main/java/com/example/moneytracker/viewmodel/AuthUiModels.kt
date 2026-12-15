@@ -89,6 +89,8 @@ data class AuthUiState(
      * terenkripsi dan dibaca ulang oleh GuestTransferManager.
      */
     val pendingGuestTransfer: PendingTransferUi? = null,
+    val manualRecoveryChecking: Boolean = false,
+    val manualRecoveryMessage: UiMessage? = null,
 )
 
 /** Ringkasan penyalinan tertunda untuk dialog (tanpa isi transaksi). */

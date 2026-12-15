@@ -62,6 +62,7 @@ object FinancialChart {
      * terbesar ditampilkan sendiri, sisanya digabung jadi "Lainnya" supaya
      * legend muat. Maksimal 4 potongan.
      */
+    // Retained for source compatibility; no longer used for category aggregation.
     const val TOP_CATEGORY_LIMIT = 3
 
     const val OTHERS_LABEL = "Lainnya"
@@ -122,18 +123,8 @@ object FinancialChart {
         val sorted = totals.entries
             .map { it.key to it.value }
             .sortedWith(compareByDescending<Pair<String, Long>> { it.second }.thenBy { it.first })
-        val top = sorted.take(TOP_CATEGORY_LIMIT).toMutableList()
-        var rest = 0L
-        for ((_, amount) in sorted.drop(TOP_CATEGORY_LIMIT)) rest = add(rest, amount)
-
-        val othersIndex = top.indexOfFirst { it.first == OTHERS_LABEL }
-        if (rest > 0) {
-            if (othersIndex >= 0) {
-                top[othersIndex] = OTHERS_LABEL to add(top[othersIndex].second, rest)
-            } else {
-                top += OTHERS_LABEL to rest
-            }
-        }
+        // Tampilkan semua kategori asli; tidak ada penggabungan kategori berbeda.
+        val top = sorted
 
         val percents = percentages(top.map { it.second })
         return ChartData(
@@ -180,7 +171,7 @@ object FinancialChart {
     }
 
     private fun displayName(category: String): String {
-        val name = category.trim()
+        val name = TransactionCategories.canonicalName(category, TransactionType.EXPENSE)
         return if (name.isEmpty() || name.equals(OTHERS_LABEL, ignoreCase = true)) OTHERS_LABEL else name
     }
 }

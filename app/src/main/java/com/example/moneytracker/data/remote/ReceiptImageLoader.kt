@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.media.ExifInterface
 import android.net.Uri
 import androidx.core.content.FileProvider
@@ -44,6 +46,20 @@ class ReceiptImageLoader(private val context: Context) {
 
     private fun decodeAndCompress(uri: Uri): ByteArray {
         val resolver = context.contentResolver
+        // Check the file signature, not only its provider MIME type.
+        val signature = ByteArray(5)
+        val count = resolver.openInputStream(uri)?.use { input ->
+            var n = 0
+            while (n < signature.size) {
+                val read = input.read(signature, n, signature.size - n)
+                if (read <= 0) break
+                n += read
+            }
+            n
+        } ?: unreadable()
+        if (count == 5 && String(signature, Charsets.US_ASCII) == "%PDF-") {
+            return renderReceiptPdf(uri)
+        }
         // BitmapFactory.decodeStream MENGEMBALIKAN null ketika inJustDecodeBounds=true.
         // Itu bukan kegagalan decoding; lihat hanya hasil outWidth/outHeight.
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -86,6 +102,59 @@ class ReceiptImageLoader(private val context: Context) {
         } finally {
             if (output !== decoded) output.recycle()
             decoded.recycle()
+        }
+    }
+
+    // A local, bounded copy supplies a seekable descriptor even for cloud providers.
+    // Only a single-page receipt is accepted, to avoid silently ignoring other pages.
+    private fun renderReceiptPdf(uri: Uri): ByteArray {
+        val temp = File.createTempFile("receipt_pdf_", ".pdf", context.cacheDir)
+        try {
+            val input = context.contentResolver.openInputStream(uri) ?: unreadable()
+            input.use { source ->
+                temp.outputStream().use { target ->
+                    val buffer = ByteArray(8192)
+                    var total = 0L
+                    while (true) {
+                        val n = source.read(buffer)
+                        if (n <= 0) break
+                        total += n
+                        if (total > 20L * 1024 * 1024) unreadable()
+                        target.write(buffer, 0, n)
+                    }
+                }
+            }
+            val fd = ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY)
+            val renderer = try { PdfRenderer(fd) } catch (e: Exception) {
+                fd.close()
+                throw e
+            }
+            renderer.use { pdf ->
+                if (pdf.pageCount != 1) unreadable()
+                pdf.openPage(0).use { page ->
+                    if (page.width <= 0 || page.height <= 0) unreadable()
+                    val scale = minOf(
+                        ScanImageSizing.MAX_WIDTH.toDouble() / page.width,
+                        ScanImageSizing.MAX_HEIGHT.toDouble() / page.height,
+                        4.0,
+                    )
+                    val width = (page.width * scale).toInt().coerceAtLeast(1)
+                    val height = (page.height * scale).toInt().coerceAtLeast(1)
+                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    try {
+                        bitmap.eraseColor(android.graphics.Color.WHITE)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        return ByteArrayOutputStream().use { out ->
+                            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, ScanImageSizing.JPEG_QUALITY, out)) unreadable()
+                            out.toByteArray()
+                        }
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }
+            }
+        } finally {
+            temp.delete()
         }
     }
 

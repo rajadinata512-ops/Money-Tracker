@@ -93,8 +93,10 @@ class ReceiptScanViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ReceiptScanException) {
+                logReceiptDiagnostic(e, e.error)
                 ReceiptScanState.Failed(owner, e.error)
             } catch (e: Exception) {
+                logReceiptDiagnostic(e, ReceiptScanError.UNKNOWN)
                 ReceiptScanState.Failed(owner, ReceiptScanError.UNKNOWN)
             }
             if (_state.value === scanning && owner == authoritativeSession()) {
@@ -230,5 +232,58 @@ class ReceiptScanViewModel(
                 )
             }
         }
+    }
+}
+
+
+private fun logReceiptDiagnostic(
+    error: Throwable,
+    category: ReceiptScanError,
+) {
+    runCatching {
+        val serverMessages = generateSequence(error) { it.cause }
+            .take(8)
+            .map { it.message.orEmpty() }
+            .joinToString("\n")
+
+        val httpCodes = Regex(
+            """(?i)(?:\b(?:http|status|code|error)\b["']?\s*[:=]?\s*|^\s*)([45]\d{2})\b"""
+        ).findAll(serverMessages)
+            .map { it.groupValues[1] }
+            .distinct()
+            .joinToString(",")
+
+        val serverHints = listOf(
+            "INVALID_ARGUMENT",
+            "PERMISSION_DENIED",
+            "RESOURCE_EXHAUSTED",
+            "FAILED_PRECONDITION",
+            "UNAUTHENTICATED",
+            "NOT_FOUND",
+            "UNAVAILABLE",
+            "INTERNAL",
+            "schema",
+            "app check",
+            "appcheck",
+            "billing",
+            "quota",
+            "api key",
+            "model",
+            "disabled"
+        ).filter {
+            serverMessages.contains(it, ignoreCase = true)
+        }.joinToString(",")
+
+        val details = generateSequence(error) { it.cause }
+            .take(6)
+            .joinToString(" <- ") { cause ->
+                val origin = cause.stackTrace.firstOrNull()
+                "${cause.javaClass.simpleName}@${origin?.className}:${origin?.lineNumber}"
+            }
+
+        android.util.Log.w(
+            "MTReceipt",
+            "category=${category.name}; http=$httpCodes; hints=$serverHints; cause=$details"
+        )
     }
 }

@@ -1,5 +1,6 @@
 package com.example.moneytracker.ui.transaction
 
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -75,6 +76,7 @@ import com.example.moneytracker.domain.TransactionForm
 import com.example.moneytracker.domain.TransactionFormDraft
 import com.example.moneytracker.domain.TransactionFormErrors
 import com.example.moneytracker.domain.TransactionFormInput
+import com.example.moneytracker.domain.TransactionValidator
 import com.example.moneytracker.ui.components.RupiahVisualTransformation
 import com.example.moneytracker.ui.scanner.ScanPrefillBanner
 import com.example.moneytracker.ui.theme.AppColors
@@ -87,39 +89,18 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** Pesan jika ViewModel menolak memulai aksi (akun berganti / operasi lain masih berjalan). */
+/** Menolak aksi baru saat ViewModel sedang melakukan permintaan lain. */
 private const val MSG_NOT_STARTED = "Belum bisa diproses. Tunggu operasi sebelumnya selesai, lalu coba lagi."
 
-/** Hasil permintaan sebelumnya tidak diketahui (mis. aplikasi sempat ditutup sistem). */
+/** Hasil tidak diketahui setelah proses mati: jangan pernah membuat ID dokumen baru. */
 private const val MSG_UNKNOWN_RESULT =
     "Hasil penyimpanan sebelumnya belum diketahui (aplikasi sempat ditutup). Periksa riwayat transaksi. " +
         "Menyimpan lagi dari form ini menimpa transaksi yang sama, tidak membuat transaksi ganda."
 
 /**
- * Form tambah / edit transaksi dalam bottom sheet — padanan
- * `AddTransactionSheet` Flutter (satu form untuk dua mode).
- *
- * Perbaikan dari Flutter:
- * - B11: lembar HANYA ditutup jika penyimpanan berhasil (atau tersimpan di
- *   HP menunggu server). Jika gagal, pesan tampil di dalam form dan isian
- *   tidak hilang. Selama menyimpan, lembar tidak bisa ditutup.
- * - B16: nominal disimpan sebagai digit mentah; titik hanya tampilan.
- * - B22: date picker dibatasi 1 Jan 2000 s.d. hari ini + 365 hari, dan
- *   tidak crash untuk transaksi lama di luar rentang itu.
- *
- * @param owner sesi (UID + nomor sesi) yang ditampilkan layar induk; ikut
- *   dikirim ke ViewModel supaya aksi ditolak jika sesi sudah berganti.
- * @param targetId `null` = mode Tambah; berisi = ID transaksi yang diedit.
- *   Identitas target TIDAK bergantung pada [existing], jadi form tetap
- *   terbuka (beserta draf & permintaan yang ditunggu) walaupun transaksinya
- *   sudah hilang dari daftar, mis. sedang dihapus lalu HP diputar.
- * @param existing transaksi [targetId] di daftar saat ini (`null` jika tidak ada).
- * @param listLoaded `true` jika daftar sudah termuat (Ready). Saat Loading/Error,
- *   hilangnya [existing] tidak dianggap "transaksi sudah dihapus".
- * @param scanned (Tahap 7) hasil Scan Struk untuk mengisi form TAMBAH pertama
- *   kali. Hanya dipakai saat draf baru dibuat; setelah itu isinya hidup di
- *   draf (ikut tersimpan saat HP diputar). Tidak ada yang tersimpan ke
- *   Firestore sebelum pengguna menekan Simpan.
+ * Desain form asli Tahap 10 dipertahankan: TypeChip, banner scan, warna field,
+ * tombol tanggal dan spinner simpan. Hanya ditambah Catatan (opsional).
+ * Seluruh mutasi tetap melalui ViewModel dengan SessionKey dan ID stabil.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -132,18 +113,17 @@ fun TransactionFormSheet(
     zoneId: ZoneId,
     onDismiss: () -> Unit,
     scanned: ScannedReceipt? = null,
+    categoryTransactions: List<TransactionModel> = emptyList(),
 ) {
-    // Seluruh isi form (isian, ID dokumen yang dipesan, permintaan yang
-    // ditunggu, pesan) disimpan sebagai SATU draf. Saat dipulihkan (putar layar
-    // atau proses aplikasi dipulihkan), draf hanya dipakai jika akun DAN
-    // targetnya sama (TransactionForm.restoreDraft); selain itu draf baru.
-    val draftSaver = remember(owner.uid, targetId) {
+    val draftSaver = remember(owner, targetId) {
         Saver<MutableState<TransactionFormDraft>, TransactionFormDraft>(
             save = { it.value },
-            restore = { saved -> mutableStateOf(TransactionForm.draftFor(saved, owner.uid, targetId, existing, Instant.now())) },
+            restore = { saved ->
+                mutableStateOf(TransactionForm.draftFor(saved, owner.uid, targetId, existing, Instant.now()))
+            },
         )
     }
-    var draft by rememberSaveable(saver = draftSaver) {
+    var draft by rememberSaveable(owner, targetId, saver = draftSaver) {
         mutableStateOf(
             if (scanned != null && targetId == null) {
                 TransactionForm.newScanDraft(owner.uid, scanned, Instant.now(), zoneId)
@@ -154,104 +134,97 @@ fun TransactionFormSheet(
     }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
-
-    val input = draft.input
-    // Terkunci saat menunggu hasil ATAU sedang ditutup: tidak ada submit baru.
-    val waiting = TransactionForm.isLocked(draft)
-    // SATU sumber status permintaan (berjalan / selesai + hasil), jadi form
-    // tidak bisa melihat "selesai" sebelum hasilnya tersedia.
-    val formRequests by viewModel.formRequests.collectAsStateWithLifecycle()
-
-    fun updateInput(transform: (TransactionFormInput) -> TransactionFormInput) {
-        draft = draft.copy(input = transform(draft.input))
-    }
-
-    // Selama menunggu hasil, lembar tidak boleh ditutup (geser ke bawah / tombol back),
-    // supaya hasil gagal tetap terlihat di form.
+    val requests by viewModel.formRequests.collectAsStateWithLifecycle()
+    val locked = TransactionForm.isLocked(draft)
+    val waiting = draft.requestId != null
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
-        confirmValueChange = { value -> value != SheetValue.Hidden || draft.requestId == null },
+        // Original protection: swipe and system Back cannot hide a pending write.
+        confirmValueChange = { target -> target != SheetValue.Hidden || draft.requestId == null },
     )
 
-    // Mencocokkan hasil dengan permintaan form ini: ID permintaan DAN sesi.
-    LaunchedEffect(draft.requestId, formRequests) {
+    LaunchedEffect(draft.requestId, requests) {
         val id = draft.requestId ?: return@LaunchedEffect
-        when (val request = viewModel.formRequests.value[id]?.takeIf { it.owner == owner }) {
-            is FormRequestState.Running -> Unit // masih menunggu
+        when (val request = requests[id]?.takeIf { it.owner == owner }) {
+            is FormRequestState.Running -> Unit
             is FormRequestState.Finished -> {
                 viewModel.consumeFormRequest(id)
-                if (request.succeeded) {
-                    // Status "sedang ditutup" ikut disimpan: putar layar di tengah
-                    // animasi tetap berakhir tertutup, dan form tetap terkunci.
-                    draft = draft.copy(requestId = null, closing = true)
+                draft = if (request.succeeded) {
+                    draft.copy(requestId = null, closing = true)
                 } else {
-                    draft = draft.copy(requestId = null, message = request.errorMessage)
+                    draft.copy(requestId = null, message = request.errorMessage ?: MSG_NOT_STARTED)
                 }
             }
-            // ID tidak dikenal ViewModel: proses aplikasi sempat dimatikan, atau sesi
-            // berganti. Hasilnya tidak diketahui; TIDAK disimpan ulang otomatis.
             null -> draft = draft.copy(requestId = null, message = MSG_UNKNOWN_RESULT)
         }
     }
-
-    // Menutup lembar. Di-key `closing` (bukan requestId), jadi tidak terbatalkan oleh
-    // perubahan lain; setelah rotasi efek ini berjalan lagi dari draf yang dipulihkan.
     LaunchedEffect(draft.closing) {
         if (draft.closing) {
             sheetState.hide()
             onDismiss()
         }
     }
-
-    // Transaksi yang diedit sudah tidak ada (mis. dihapus dari HP lain) dan form
-    // tidak sedang menunggu apa pun: tutup. Penghapusan dari form ini sendiri
-    // TIDAK menutup form sebelum hasilnya datang.
-    val closeForMissingTarget = TransactionForm.shouldCloseForMissingTarget(draft, listLoaded, existing != null)
-    LaunchedEffect(closeForMissingTarget) {
-        if (closeForMissingTarget) draft = draft.copy(closing = true)
+    val closeMissing = TransactionForm.shouldCloseForMissingTarget(draft, listLoaded, existing != null)
+    LaunchedEffect(closeMissing) {
+        if (closeMissing) draft = draft.copy(closing = true)
     }
 
-    fun startAction(requestId: String?) {
-        draft = if (requestId == null) {
-            draft.copy(message = MSG_NOT_STARTED)
-        } else {
-            draft.copy(requestId = requestId, message = null)
+    fun updateInput(transform: (TransactionFormInput) -> TransactionFormInput) {
+        if (!TransactionForm.isLocked(draft)) {
+            draft = draft.copy(input = transform(draft.input), message = null)
         }
     }
-
+    fun startAction(id: String?) {
+        draft = if (id == null) draft.copy(message = MSG_NOT_STARTED)
+        else draft.copy(requestId = id, message = null)
+    }
     fun submit() {
-        // Anti submit ganda: requestId / closing diisi SEBELUM tombol sempat ditekan lagi.
         if (TransactionForm.isLocked(draft)) return
         draft = draft.copy(submitted = true, message = null)
         if (TransactionForm.validate(draft.input).hasAny) return
         val payload = TransactionForm.toDraft(draft.input)
-        if (targetId == null) {
-            // ID dokumen dipesan SEKALI per form lalu dipakai ulang: simpan ulang
-            // setelah gagal/timeout/pemulihan menimpa dokumen yang sama (tanpa dobel).
-            val transactionId = draft.reservedTransactionId
-                ?: viewModel.reserveTransactionId(owner)?.also { draft = draft.copy(reservedTransactionId = it) }
-            if (transactionId == null) {
-                startAction(null)
+        if (targetId == null && draft.fromScan) {
+            val history = com.example.moneytracker.viewmodel.TransactionListState.visibleFor(
+                viewModel.listState.value, owner,
+            ) as? com.example.moneytracker.viewmodel.TransactionListState.Ready
+            if (history == null) {
+                draft = draft.copy(message = "Riwayat transaksi belum tersedia. Silakan coba lagi.")
                 return
             }
-            startAction(viewModel.addTransaction(owner, payload, fromForm = true, transactionId = transactionId))
+            val duplicate = scanned?.let {
+                com.example.moneytracker.domain.ReceiptDuplicateCheck.find(
+                    history.items, it, zoneId, draft.reservedTransactionId,
+                )
+            } ?: com.example.moneytracker.domain.ReceiptDuplicateCheck.find(
+                history.items, payload, zoneId, draft.reservedTransactionId,
+            )
+            if (duplicate != null) {
+                draft = draft.copy(message = com.example.moneytracker.domain.ReceiptDuplicateCheck.MESSAGE)
+                return
+            }
+        }
+        if (targetId == null) {
+            val id = draft.reservedTransactionId
+                ?: viewModel.reserveTransactionId(owner)?.also { draft = draft.copy(reservedTransactionId = it) }
+            if (id == null) startAction(null)
+            else startAction(viewModel.addTransaction(owner, payload, fromForm = true, transactionId = id))
         } else {
             startAction(viewModel.updateTransaction(owner, targetId, payload, fromForm = true))
         }
     }
 
-    // Error per field baru ditampilkan setelah tombol Simpan pernah ditekan
-    // (Flutter juga baru memvalidasi saat submit), lalu ikut diperbarui saat mengetik.
+    val input = draft.input
     val errors = if (draft.submitted) TransactionForm.validate(input) else TransactionFormErrors()
+    val noteTooLong = input.note.trim().length > TransactionValidator.MAX_NOTE_LENGTH
 
     ModalBottomSheet(
-        onDismissRequest = { if (draft.requestId == null) onDismiss() },
+        onDismissRequest = { if (!locked) onDismiss() },
         sheetState = sheetState,
         containerColor = AppColors.OffWhite,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
+            modifier = Modifier.fillMaxWidth()
+                .heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.80f).dp)
                 .verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
         ) {
@@ -264,27 +237,24 @@ fun TransactionFormSheet(
                     modifier = Modifier.weight(1f),
                 )
                 if (targetId != null) {
-                    IconButton(onClick = { showDeleteDialog = true }, enabled = !waiting) {
+                    IconButton(onClick = { showDeleteDialog = true }, enabled = !locked) {
                         Icon(Icons.Outlined.DeleteOutline, contentDescription = "Hapus Transaksi", tint = AppColors.Expense)
                     }
                 }
             }
             Spacer(Modifier.height(12.dp))
 
-            // Tahap 7: hanya untuk form yang diisi dari Scan Struk.
             if (draft.fromScan) {
                 ScanPrefillBanner(dateMissing = draft.scanDateMissing)
                 Spacer(Modifier.height(16.dp))
             }
-
-            // Jenis: Pengeluaran / Pemasukan (urutan sama dengan Flutter).
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TypeChip(
                     label = TransactionType.EXPENSE.label,
                     icon = Icons.Rounded.ArrowDownward,
                     selected = input.type == TransactionType.EXPENSE,
                     color = AppColors.Expense,
-                    enabled = !waiting,
+                    enabled = !locked,
                     onClick = { updateInput { TransactionForm.changeType(it, TransactionType.EXPENSE) } },
                     modifier = Modifier.weight(1f),
                 )
@@ -293,7 +263,7 @@ fun TransactionFormSheet(
                     icon = Icons.Rounded.ArrowUpward,
                     selected = input.type == TransactionType.INCOME,
                     color = AppColors.Income,
-                    enabled = !waiting,
+                    enabled = !locked,
                     onClick = { updateInput { TransactionForm.changeType(it, TransactionType.INCOME) } },
                     modifier = Modifier.weight(1f),
                 )
@@ -302,10 +272,9 @@ fun TransactionFormSheet(
 
             OutlinedTextField(
                 value = input.title,
-                // Judul satu baris (sama dengan Flutter): baris baru dari tempelan diganti spasi.
                 onValueChange = { text -> updateInput { it.copy(title = text.replace('\n', ' ').replace('\r', ' ')) } },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = !waiting,
+                enabled = !locked,
                 singleLine = true,
                 placeholder = { Text("Judul (mis. Belanja Bulanan)") },
                 isError = errors.title != null,
@@ -315,12 +284,11 @@ fun TransactionFormSheet(
                 colors = formFieldColors(),
             )
             Spacer(Modifier.height(12.dp))
-
             OutlinedTextField(
                 value = input.amountDigits,
                 onValueChange = { text -> updateInput { it.copy(amountDigits = RupiahInput.accept(it.amountDigits, text)) } },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = !waiting,
+                enabled = !locked,
                 singleLine = true,
                 placeholder = { Text("Nominal (Rp)") },
                 prefix = { Text("Rp", color = AppColors.DarkNavy) },
@@ -334,16 +302,13 @@ fun TransactionFormSheet(
             Spacer(Modifier.height(12.dp))
 
             SectionLabel("Kategori")
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TransactionCategories.forType(input.type).forEach { category ->
                     val selected = category == input.selectedCategory
                     FilterChip(
                         selected = selected,
                         onClick = { updateInput { it.copy(selectedCategory = category) } },
-                        enabled = !waiting,
+                        enabled = !locked,
                         label = { Text(category, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
                         shape = RoundedCornerShape(AppRadius.Chip),
                         colors = FilterChipDefaults.filterChipColors(
@@ -353,7 +318,7 @@ fun TransactionFormSheet(
                             selectedLabelColor = AppColors.White,
                         ),
                         border = FilterChipDefaults.filterChipBorder(
-                            enabled = !waiting,
+                            enabled = !locked,
                             selected = selected,
                             borderColor = AppColors.GreyishBlue.copy(alpha = 0.5f),
                             selectedBorderColor = AppColors.SlateBlue,
@@ -367,14 +332,32 @@ fun TransactionFormSheet(
                     value = input.customCategory,
                     onValueChange = { text -> updateInput { it.copy(customCategory = text.replace('\n', ' ').replace('\r', ' ')) } },
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !waiting,
+                    enabled = !locked,
                     singleLine = true,
-                    placeholder = { Text("Masukkan nama kategori... (boleh kosong)") },
+                    placeholder = { Text("Nama kategori (wajib diisi)") },
                     isError = errors.category != null,
                     supportingText = if (errors.category != null) { { Text(errors.category) } } else null,
                     shape = RoundedCornerShape(AppRadius.Field),
                     colors = formFieldColors(),
                 )
+                val query = TransactionCategories.normalizedName(input.customCategory)
+                val suggestions = TransactionCategories.customNames(input.type, categoryTransactions)
+                    .filter { query.isBlank() || it.contains(query, ignoreCase = true) }
+                    .take(8)
+                if (suggestions.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Kategori yang sudah digunakan", color = AppColors.DarkNavy, fontSize = 12.sp)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        suggestions.forEach { name ->
+                            FilterChip(
+                                selected = name == TransactionCategories.canonicalName(input.customCategory, input.type),
+                                onClick = { updateInput { it.copy(customCategory = name) } },
+                                enabled = !locked,
+                                label = { Text(name, fontSize = 12.sp) },
+                            )
+                        }
+                    }
+                }
             } else if (errors.category != null) {
                 Text(errors.category, color = AppColors.Expense, fontSize = 12.sp)
             }
@@ -383,28 +366,60 @@ fun TransactionFormSheet(
             SectionLabel("Tanggal")
             DateButton(
                 text = DateLabels.longDate(input.date.atZone(zoneId).toLocalDate()),
-                enabled = !waiting,
+                enabled = !locked,
                 onClick = { showDatePicker = true },
             )
+            Spacer(Modifier.height(16.dp))
 
-            val generalError = draft.message ?: errors.general
-            if (generalError != null) {
-                Spacer(Modifier.height(16.dp))
+            SectionLabel("Catatan (opsional)")
+            if (existing?.hasInvalidNote == true) {
                 Text(
-                    generalError,
+                    "Catatan tersimpan tidak dapat dibaca. Nominal tetap aman. " +
+                        "Jika ingin menggantinya, isi catatan baru; data lama tidak diubah jika kolom ini dibiarkan kosong.",
                     color = AppColors.Expense,
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(AppColors.Expense.copy(alpha = 0.08f), RoundedCornerShape(AppRadius.Field))
-                        .padding(12.dp),
+                    fontSize = 12.sp,
                 )
+                Spacer(Modifier.height(6.dp))
             }
-            Spacer(Modifier.height(28.dp))
+            OutlinedTextField(
+                value = input.note,
+                onValueChange = { text -> updateInput { it.copy(note = text, preserveUnreadableNote = false) } },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !locked,
+                placeholder = { Text("Rincian struk atau keterangan lain") },
+                minLines = 3,
+                maxLines = 8,
+                isError = noteTooLong,
+                supportingText = {
+                    Column {
+                        Text("${input.note.trim().length}/${TransactionValidator.MAX_NOTE_LENGTH} karakter")
+                        if (noteTooLong) {
+                            Text(
+                                "Catatan ${if (draft.fromScan) "hasil scan " else "ini "}melebihi batas. " +
+                                    "Rincian tidak dipotong otomatis; periksa dan ringkas sendiri sebelum menyimpan.",
+                                color = AppColors.Expense,
+                            )
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(AppRadius.Field),
+                colors = formFieldColors(),
+            )
+            Spacer(Modifier.height(16.dp))
+
+            draft.message?.let {
+                Text(it, color = AppColors.Expense, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+            }
+            errors.general?.let {
+                // Includes validation errors such as note length > 3000.
+                Text(it, color = AppColors.Expense, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+            }
 
             Button(
-                onClick = { submit() },
-                enabled = !waiting,
+                onClick = ::submit,
+                enabled = !locked,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 shape = RoundedCornerShape(AppRadius.Button),
                 colors = ButtonDefaults.buttonColors(
@@ -415,41 +430,39 @@ fun TransactionFormSheet(
                 ),
             ) {
                 if (waiting) {
-                    CircularProgressIndicator(color = AppColors.White, strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
+                    CircularProgressIndicator(
+                        color = AppColors.White, strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp),
+                    )
                 } else {
                     Text(
-                        if (targetId != null) "Update Transaksi" else "Simpan Transaksi",
-                        fontSize = 16.sp,
+                        if (targetId == null) "Simpan Transaksi" else "Simpan Perubahan",
                         fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp,
                     )
                 }
             }
-            if (waiting) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Menyimpan… Jika sedang offline, tunggu paling lama ±10 detik; data tetap tersimpan di HP.",
-                    color = AppColors.DarkNavy.copy(alpha = 0.6f),
-                    fontSize = 12.sp,
-                )
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = onDismiss, enabled = !locked, modifier = Modifier.fillMaxWidth()) {
+                Text("Batal", color = AppColors.SlateBlue)
             }
         }
     }
 
     if (showDatePicker) {
         TransactionDatePicker(
-            current = input.date,
+            current = draft.input.date,
             zoneId = zoneId,
             onPicked = { picked ->
-                showDatePicker = false
                 updateInput { it.copy(date = TransactionDatePolicy.withDate(it.date, picked, zoneId)) }
+                showDatePicker = false
             },
             onDismiss = { showDatePicker = false },
         )
     }
-
     if (showDeleteDialog && targetId != null) {
         DeleteTransactionDialog(
-            title = existing?.title ?: draft.input.title,
+            title = draft.input.title,
+            isBusy = locked,
             onConfirm = {
                 showDeleteDialog = false
                 if (!TransactionForm.isLocked(draft)) {
@@ -461,10 +474,7 @@ fun TransactionFormSheet(
     }
 }
 
-/**
- * Date picker dengan rentang pilihan 1 Jan 2000 s.d. hari ini + 365 hari
- * ([TransactionDatePolicy]). Jam:menit transaksi dipertahankan oleh pemanggil.
- */
+/** Picker asli: rentang min/max, jam tersimpan, tanggal lama di luar rentang aman. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TransactionDatePicker(
@@ -482,7 +492,7 @@ private fun TransactionDatePicker(
                 TransactionDatePolicy.isPickable(TransactionDatePolicy.pickerMillisToDate(utcTimeMillis), today)
 
             override fun isSelectableYear(year: Int): Boolean =
-                year in TransactionDatePolicy.MIN_PICKABLE.year..maxDate.year
+                year in TransactionDatePolicy.MIN_PICKABLE.year..TransactionDatePolicy.maxPickable(today).year
         }
     }
     val state = rememberDatePickerState(
@@ -495,7 +505,10 @@ private fun TransactionDatePicker(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(
-                onClick = { state.selectedDateMillis?.let { onPicked(TransactionDatePolicy.pickerMillisToDate(it)) } ?: onDismiss() },
+                onClick = {
+                    state.selectedDateMillis?.let { onPicked(TransactionDatePolicy.pickerMillisToDate(it)) }
+                        ?: onDismiss()
+                },
             ) { Text("Pilih", color = AppColors.SlateBlue, fontWeight = FontWeight.SemiBold) }
         },
         dismissButton = {
@@ -506,7 +519,7 @@ private fun TransactionDatePicker(
     }
 }
 
-/** Tombol jenis transaksi (padanan `_TypeChip` Flutter). */
+/** TypeChip asli; warna, radius dan target sentuh tetap menggunakan tema. */
 @Composable
 private fun TypeChip(
     label: String,
@@ -538,10 +551,8 @@ private fun TypeChip(
 private fun DateButton(text: String, enabled: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(AppRadius.Field)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(AppColors.CardWhite)
+        modifier = Modifier.fillMaxWidth()
+            .background(AppColors.CardWhite, shape)
             .border(1.dp, AppColors.GreyishBlue.copy(alpha = 0.5f), shape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -560,10 +571,7 @@ private fun SectionLabel(text: String) {
     Spacer(Modifier.height(8.dp))
 }
 
-/**
- * Warna field form (Flutter `_inputDecoration`): latar putih, garis
- * GreyishBlue 50%, garis fokus SlateBlue, error merah palet.
- */
+/** Field colors from the actual Tahap 10 design, not generic Material defaults. */
 @Composable
 private fun formFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
     focusedTextColor = AppColors.DarkNavy,
